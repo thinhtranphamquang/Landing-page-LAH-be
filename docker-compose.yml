@@ -1,0 +1,15 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: LAH_page_container
+    environment:
+      POSTGRES_USER: lahdev
+      POSTGRES_PASSWORD: lahdev
+      POSTGRES_DB: lahdb
+    ports:
+      - "5432:5432"
+    volumes:
+      - lah_data:/var/lib/postgresql
+
+volumes:
+  lah_data:
