@@ -77,6 +77,7 @@ test('PostgreSQL schema and product CRUD', {skip:!integration}, async()=>{
   await db.raw('SET search_path TO ??',[schema]);
   const sql=fs.readFileSync('src/database/migrations/create_tables.sql','utf8').replace('CREATE EXTENSION IF NOT EXISTS "uuid-ossp";','');
   await db.raw(sql);
+  await db.raw(fs.readFileSync("src/database/migrations/007_store_vnd_delivery.sql","utf8").replaceAll("public.",schema+"."));
   for (const endpoint of ['/api/categories','/api/products']) {
     const empty=await request('GET',endpoint);assert.equal(empty.status,200);assert.deepEqual(await empty.json(),[]);
   }
@@ -85,7 +86,7 @@ test('PostgreSQL schema and product CRUD', {skip:!integration}, async()=>{
   await db('category').insert({category_id:'music',label:'MUSIC'});
   assert.equal((await request('GET','/ready')).status,200);
   const categories=await request('GET','/api/categories');assert.equal(categories.status,200);assert.equal((await categories.json())[0].category_id,'music');
-  const product={product_id:'baseline-probe',category_id:'music',title:'Baseline',type:'DIGITAL',price:10,status:'AVAILABLE',ships_on:'Test only',image_url:'/test.png',availability_note:'Test only',description:['Original description'],href:'/store/product/baseline-probe'};
+  const product={product_id:'baseline-probe',category_id:'music',title:'Baseline',type:'DIGITAL',delivery_type:'DIGITAL',price:10000,status:'AVAILABLE',ships_on:'Test only',image_url:'/test.png',availability_note:'Test only',description:['Original description'],href:'/store/product/baseline-probe'};
   assert.equal((await request('POST','/api/products','Bearer admin',product)).status,201);
   for(const method of ['PUT','PATCH','DELETE']) assert.equal((await request(method,'/api/products/baseline-probe',null,product)).status,401);
   assert.equal((await db('product').first()).title,'Baseline');
@@ -105,7 +106,7 @@ test('PostgreSQL schema and product CRUD', {skip:!integration}, async()=>{
   }]));
   const admin=createAdminApi(adapter('Bearer admin'));
   const publicStore=createStoreApi(adapter(null));
-  const draft={title:'Integrated release',category:'MUSIC',type:'DIGITAL',price:'12.50',status:'Pre-order',shipsOn:'Tomorrow',imageUrl:'/images/test.png',availabilityNote:'Special release',description:'Paragraph one\nParagraph two',href:''};
+  const draft={title:'Integrated release',category:'MUSIC',type:'DIGITAL',deliveryType:'DIGITAL',price:'12500',status:'Pre-order',shipsOn:'Tomorrow',imageUrl:'/images/test.png',availabilityNote:'Special release',description:'Paragraph one\nParagraph two',href:''};
   const created=await admin.createAdminItem('store',draft);assert.equal(created.source,'api');
   const id=created.item.id;
   assert.equal((await db('product').where('product_id',id).first()).title,draft.title);
@@ -115,13 +116,13 @@ test('PostgreSQL schema and product CRUD', {skip:!integration}, async()=>{
   const updated=await admin.updateAdminItem('store',id,{...loaded,title:'Edited release',price:'0',status:'Sold out'});
   assert.equal(updated.source,'api');
   const detail=await publicStore.getProductById(id);
-  assert.equal(detail.product.title,'Edited release');assert.equal(detail.product.price,0);assert.equal(detail.product.status,'SOLD OUT');
+  assert.equal(detail.product.deliveryType,'DIGITAL');assert.equal(detail.product.currency,'VND');assert.equal(detail.product.title,'Edited release');assert.equal(detail.product.price,0);assert.equal(detail.product.status,'SOLD OUT');
   assert.equal(detail.product.shipsOn,draft.shipsOn);assert.equal(detail.product.availabilityNote,draft.availabilityNote);
   assert.deepEqual(detail.product.description,['Paragraph one','Paragraph two']);assert.equal(detail.product.href,'/store/product/'+id);
   assert.equal((await admin.createAdminItem('store',{...draft,id})).source,'error');
   assert.equal((await request('PATCH','/api/products/'+id,'Bearer admin',{})).status,400);
   assert.equal((await request('PUT','/api/products/'+id,'Bearer admin',{...product,product_id:'different'})).status,400);
-  assert.equal((await request('PATCH','/api/products/'+id,'Bearer admin',{price:-1})).status,400);
+  for(const price of [-1,12.5,100000000]) assert.equal((await request('PATCH','/api/products/'+id,'Bearer admin',{price})).status,400);
   assert.equal((await admin.updateAdminItem('store',id,{...loaded,category:'MERCH'})).source,'error');
   assert.equal((await admin.deleteAdminItem('store',id)).source,'api');
   assert.deepEqual((await admin.fetchAdminItems('store',[{id:'sample'}])).items,[]);
@@ -131,4 +132,3 @@ test('PostgreSQL schema and product CRUD', {skip:!integration}, async()=>{
 
  } finally {await db.raw('SET search_path TO public'); await db.raw('DROP SCHEMA ?? CASCADE',[schema]);}
 });
-

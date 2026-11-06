@@ -113,3 +113,81 @@ IDs, invalid updates and delete -> empty/404. Keep the three repos side by side.
 `node scripts/serve-test-db.cjs` is an optional browser QA backend on port 3002;
 it always uses local test DB, while retaining real Supabase Auth. It does not
 replace the normal backend on 3001. Never seed QA products into remote DB.
+
+
+## Current application contract — 2026-11-06
+
+This section supersedes the older baseline's pending CMS/newsletter/currency notes.
+
+- CMS: public GET `/api/news`, `/api/music`, `/api/videos` returns only Published
+  content. Admin CRUD uses `/api/admin/news`, `/api/admin/music`, `/api/admin/videos`
+  and verifies the current Supabase admin for every request. New entries default
+  to Draft; changing back to Draft hides content on the next read. No scheduling,
+  revision history or optimistic edit versioning yet.
+- Images: POST `/api/admin/media` takes raw PNG/JPEG/WebP up to 5 MiB, verifies
+  MIME/signature and admin, uploads a UUID object into private `lah-cms` Storage.
+  Public `/api/media/:name` requires a Published CMS reference. Admin preview uses
+  `/api/admin/media/:name` with auth. No public bucket, service key, overwrite or
+  delete endpoint. Old unreferenced media remains private; cleanup is future work.
+  External image URLs are outside these Storage policies. Storage role policies
+  use JWT app_metadata; direct Storage access follows token lifetime/refresh.
+- Newsletter: POST `/api/newsletter` accepts `{firstName,lastName,email,country}`.
+  202 means the request was recorded, NOT that a confirmation email was sent.
+  Email is normalized; duplicate requests cannot overwrite existing information
+  or reactivate an unsubscribed contact. All new contacts are Pending. GET
+  `/api/admin/newsletter` is admin-only/read-only. No anonymous Data API grants or
+  RLS policies on subscriber data. No email provider, opt-in token, unsubscribe
+  endpoint, campaign sending or fulfillment yet. No fake local fallback.
+- Signup limit: 15 requests/minute/IP; quote limit: 60/minute/IP. Limits are bounded
+  in process memory, not shared across replicas. Express trust proxy stays off.
+  Configure a reviewed trusted proxy and shared edge limiter before public hosting.
+- Products require `delivery_type: DIGITAL | PHYSICAL` on POST/PUT. `type` remains a
+  display label (PDF, CD, shirt, etc.). Prices are whole VND, 0..99,999,999; PATCH
+  uses the same bounds. Migration 007 does not convert monetary values and fails
+  on fractional legacy prices. Do not relabel real USD prices as VND.
+- POST `/api/checkout/quote` accepts only `{items:[{productId,quantity}]}` (1..20
+  unique IDs, integer quantity 1..99). It reloads price/status/delivery from DB.
+  Missing or sold-out items return 409 CART_CHANGED; invalid cart returns 400.
+  Physical/mixed carts have `shippingFee: null`, `total: null`, country VN until
+  a shipping policy is configured. Digital-only shipping is 0. Quotes are a review,
+  not a price reservation, order or authorization to charge.
+- `/api/checkout`, `/api/payments/momo`, `/api/payments/momo/ipn` return 503
+  CHECKOUT_NOT_READY. Old sandbox controller/service code is unmounted. Adding
+  MoMo keys alone MUST NOT turn payment on. Orders, verified/idempotent IPN,
+  reconciliation and PDF/email fulfillment remain to be implemented and tested.
+
+Migrations 004–007 are applied to the configured Supabase project. For a fresh
+installation apply schema + Store grants/reference categories first. Create the
+private `lah-cms` bucket through Storage API/Dashboard (5 MiB, PNG/JPEG/WebP), then
+apply 004/005 in a transaction; never edit Storage metadata rows directly.
+`node scripts/cms-migrate.cjs` and `node scripts/commerce-prep-migrate.cjs` audit
+read-only by default. `--apply` runs only their named migrations after checking the
+exact LAH host, TLS and current grants. The commerce preparation runner requires
+zero existing products to avoid silently reinterpreting existing prices.
+Reports in `reports/` contain metadata/counts only. Do not run remote reset/seed.
+
+Validation: build + `npm run test:db` 45/45 pass (2026-11-06). Integration uses
+isolated local PostgreSQL schemas and HTTP auth/storage fixtures, not live
+Supabase authentication. Browser QA separately verified live CMS image publication
+and subscriber persistence; mixed checkout was verified against local DB only.
+Keep sibling FE/Admin repos alongside this repo for cross-repo contract tests.
+
+### Next commerce implementation boundary
+
+User decisions: MoMo selected but no merchant/keys; VND; physical delivery within
+Vietnam, shipping fee undecided; primarily digital PDF by email, optionally a
+YouTube link. Resend chosen for email; sender domain/account/API key not yet configured. Deployment domain/hosting undecided.
+Prepare merchant sandbox access and sender domain, then implement durable orders,
+server price snapshots, payment attempts/idempotency, signed IPN matched to stored
+partner/order/amount, delivery outbox/retry and private PDF access. Never fulfill
+from browser redirects or unsigned callbacks. Receiving mail in Gmail does not
+require customers to grant Gmail access to LAH. Do not place paid PDF files or
+optional purchase-only YouTube links in public product fields or the CMS bucket.
+
+Official references for the next implementation:
+- https://developers.momo.vn/v3/vi/docs/payment/api/collection-link/
+- https://developers.momo.vn/v3/vi/docs/payment/api/result-handling/notification/
+- https://supabase.com/docs/guides/storage/buckets/fundamentals
+- https://supabase.com/docs/guides/storage/security/access-control
+
+Resend references: https://resend.com/docs/dashboard/domains/introduction and https://resend.com/docs/dashboard/broadcasts/introduction. Provider choice is approved; no account creation, purchase or email sending has been performed.
