@@ -1,0 +1,18 @@
+// Deliberately fixed to the disposable local DB; never reads DATABASE_URL.
+const knex=require('knex');
+const fs=require('node:fs');
+const db=knex({client:'pg',connection:'postgresql://lah_test:lah_test_local@127.0.0.1:55432/lah_test'});
+(async()=>{
+ try {
+  await db.transaction(async trx=>{
+   await trx.raw('SELECT pg_advisory_xact_lock(5543201)');
+   if(!await trx.schema.hasTable('lah_baseline_migrations')) await trx.schema.createTable('lah_baseline_migrations',t=>{t.string('name').primary();});
+   if(!await trx('lah_baseline_migrations').where({name:'001-store'}).first()) {
+    await trx.raw(fs.readFileSync('src/database/migrations/create_tables.sql','utf8'));
+    await trx('lah_baseline_migrations').insert({name:'001-store'});
+   }
+   await trx('category').insert([{category_id:'music',label:'MUSIC'},{category_id:'merch',label:'MERCH'}]).onConflict('category_id').ignore();
+  });
+  console.log('Local test DB ready (no sample products).');
+ }finally{await db.destroy();}
+})().catch(()=>{console.error('Local test DB setup failed. Check db:test:up.');process.exitCode=1;});

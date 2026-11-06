@@ -1,0 +1,115 @@
+# LAH backend baseline
+
+Node.js + Express + Knex/PostgreSQL. Install with `npm ci`, compile with
+`npm run build`, start with `npm start`. TypeScript refuses to emit on errors.
+The unmounted personnel/account/email scaffold is archived under `legacy/`.
+
+## Local test database
+
+1. Start Docker Desktop.
+2. `npm run db:test:up`
+3. `npm run db:test:setup` (repeatable, fixed localhost test DB; categories only)
+4. Copy `.env.example` to `.env` and fill the Supabase publishable key.
+5. `npm test` for HTTP authorization tests; `npm run test:db` also tests real PostgreSQL CRUD.
+6. `npm start` (port 3001); GET `/health` checks HTTP, GET `/ready` checks DB connectivity.
+7. `npm run db:test:down` stops/removes only this test Compose project.
+
+The test DB binds only 127.0.0.1:55432, uses disposable tmpfs storage, and loses
+all data when stopped. Run setup again after starting a new container. Tests use
+a fixed local connection, never a Supabase URL; each integration run creates and
+removes a randomly named schema. Supabase Auth responses are simulated in tests;
+these are not live sign-in or Supabase DB tests. Empty collections return 200 with []; missing individual products still return 404.
+
+## Product write authorization
+
+POST/PUT/PATCH/DELETE `/api/products` require `Authorization: Bearer <access_token>`.
+The backend verifies the token through the configured Supabase `/auth/v1/user`
+endpoint on every write. Only `app_metadata.role === "admin"` may write.
+Set that metadata through a trusted Supabase administrator; `user_metadata`,
+client role fields and demo tokens do not grant access. Never put service-role
+keys into either frontend. Missing token: 401; non-admin: 403; unavailable or
+unconfigured auth: 503. Public product/category reads remain public.
+
+Admin FE now signs in through Supabase Auth and calls GET `/api/auth/me` with its
+access token. This protected endpoint returns only the verified admin id/email/role.
+There is no `/api/auth/login` proxy or demo fallback. The designated account is
+`thinhtpq05@gmail.com`, confirmed by its owner; app_metadata.role was set to admin
+by a trusted DB operation preserving other metadata. Do not create a public
+endpoint that assigns this role. Passwords and tokens are not recorded in docs.
+
+## Supabase database
+
+Configure DATABASE_URL privately in `.env` with the actual DB password, URL-encoded.
+Publishable keys do not replace PostgreSQL passwords. Use the exact connection
+string from Dashboard > Connect. Direct connections may require IPv6; use Session
+pooler for an IPv4 host. Enable DB_SSL=true and, if needed, DB_SSL_CA_FILE pointing
+to the downloaded project CA. Certificate verification stays enabled. Do not add
+conflicting sslmode options to DATABASE_URL. Review existing schema and RLS before
+applying any future migration. Test setup commands deliberately cannot target this DB.
+
+### Store Data API permissions
+
+`src/database/migrations/002_store_data_api_read_only.sql` enables RLS on the
+existing `public.category` and `public.product` tables. It removes all privileges
+from PUBLIC/anon/authenticated, then restores SELECT to anon/authenticated with
+an explicit read policy. No Data API role can write, including a signed-in admin:
+admin writes must pass through Express authorization. Backend DB owner and
+service_role privileges are unchanged; keep those credentials server-side.
+
+The SQL is repeatable and rejects unexpected existing policies for review. It
+does not create tables, seed content, alter other schemas, or change default
+privileges for future tables. New tables need their own explicit grants/RLS.
+The current store has no draft flag; all existing store rows remain publicly
+readable as before. Future draft content needs a separate publication policy.
+
+From this repo root, `node scripts/store-access.cjs` audits the configured LAH
+Supabase DB without writes. `node scripts/store-access.cjs --apply` applies this
+specific migration in a transaction, checks effective table/column privileges,
+tests rejected DML as both API roles, and verifies row counts before committing.
+It checks the expected project host and keeps certificate verification enabled.
+Metadata-only before/after reports are saved in `reports/`; no credentials or row
+contents are recorded. This is a targeted migration runner, not a general schema
+migration system. Errors before commit roll back the operation. To reverse a
+committed change, review the report's prior ACL/policies and prepare a targeted
+transaction; do not blindly disable RLS or restore public write access.
+
+Run `npm run db:test:setup` then `npm run test:db` for local migration regression
+coverage. The access test runs inside a rolled-back transaction: role privileges,
+RLS, repeat application, denied writes with real fixture rows, and the backend
+write path are tested without modifying Supabase.
+
+References:
+- https://supabase.com/docs/guides/database/connecting-to-postgres
+- https://supabase.com/docs/reference/javascript/auth-getuser
+- https://supabase.com/docs/guides/auth/users
+- https://supabase.com/docs/guides/database/postgres/row-level-security
+
+Payment, checkout, newsletter, email delivery and production readiness are outside
+this baseline. Existing MoMo sandbox/IPN code is not a completed payment flow.
+
+
+## Store API contract
+
+- GET /api/products and /api/categories return JSON arrays, including `[]` (200).
+- GET /api/products?category=music&status=AVAILABLE filters a full array. Unknown
+  valid category IDs return []; malformed filters/status return 400. Public FE
+  paginates the array locally; backend does not paginate yet.
+- GET /api/products/:id returns one product or 404.
+- Authenticated admin POST returns 201; PUT/PATCH return 200 with the same product
+  shape including category_label. PUT requires the full create payload; product_id
+  must match the route. PATCH cannot change ID and must include at least one field.
+- DELETE returns 200 or 404. Duplicate IDs return 409, missing category 400,
+  malformed data 400. Server failures remain 500; they are not empty collections.
+- Public reads include SOLD_OUT and PRE_ORDER. There is no draft/inventory model;
+  the Admin form only offers the supported availability statuses.
+
+`003_store_categories.sql` inserts required MUSIC/MERCH reference rows without
+replacing existing labels or adding demo products. Applied to Supabase on
+2026-11-04 after a repeatability check on local DB. Products remain empty.
+
+`npm run test:db` now imports the sibling Admin and Public service cores and drives
+actual HTTP -> PostgreSQL CRUD, round-trip detail preservation, filtering, duplicate
+IDs, invalid updates and delete -> empty/404. Keep the three repos side by side.
+`node scripts/serve-test-db.cjs` is an optional browser QA backend on port 3002;
+it always uses local test DB, while retaining real Supabase Auth. It does not
+replace the normal backend on 3001. Never seed QA products into remote DB.

@@ -7,6 +7,7 @@ const createProductSchema = {
       type: "string",
       description: "Slug ID, e.g. pre-prema-vinyl",
       pattern: "^[a-z0-9-]+$",
+      maxLength: 100,
     },
     category_id: {
       type: "string",
@@ -26,6 +27,7 @@ const createProductSchema = {
     price: {
       type: "number",
       minimum: 0,
+      maximum: 99999999.99,
       description: "Product price",
     },
     status: {
@@ -76,6 +78,7 @@ const createProductSchema = {
 
 const updateProductSchema = {
   type: "object",
+  minProperties: 1,
   properties: {
     category_id: {
       type: "string",
