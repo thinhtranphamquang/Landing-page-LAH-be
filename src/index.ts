@@ -13,6 +13,7 @@ import { adminMediaRouter, publicMediaRouter } from "./routes/media.route";
 import { newsletterRouter, adminNewsletterRouter } from "./routes/newsletter.route";
 
 import { checkoutRouter } from "./routes/checkout.route";
+import { startNewsletterWorker } from "./services/newsletterWorker.service";
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3001;
@@ -41,6 +42,7 @@ app.get("/health", (_req, res) => {
 
 if (require.main === module) app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
+  startNewsletterWorker();
 });
 
 app.get("/ready", async (_req, res) => {

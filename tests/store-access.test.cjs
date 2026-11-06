@@ -23,8 +23,8 @@ test('store Data API roles read but cannot write; RLS also denies writes after a
       const id = 'access-test-' + crypto.randomBytes(6).toString('hex');
       await client.query("INSERT INTO public.category VALUES ('music','MUSIC') ON CONFLICT DO NOTHING");
       await client.query(`INSERT INTO public.product
-        (product_id,category_id,title,type,price,ships_on,image_url,availability_note,description,href)
-        VALUES ($1,'music','Access test','DIGITAL',1,'test','test','test',ARRAY['test'],'test')`, [id]);
+        (product_id,category_id,title,type,delivery_type,price,ships_on,image_url,availability_note,description,href)
+        VALUES ($1,'music','Access test','DIGITAL','DIGITAL',1,'test','test','test',ARRAY['test'],'test')`, [id]);
       // Model the permissive pre-migration Supabase grants, including PUBLIC.
       await client.query('GRANT ALL ON public.category, public.product TO PUBLIC, anon, authenticated');
       await client.query(migration);

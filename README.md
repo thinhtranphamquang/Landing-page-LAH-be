@@ -132,12 +132,13 @@ This section supersedes the older baseline's pending CMS/newsletter/currency not
   External image URLs are outside these Storage policies. Storage role policies
   use JWT app_metadata; direct Storage access follows token lifetime/refresh.
 - Newsletter: POST `/api/newsletter` accepts `{firstName,lastName,email,country}`.
-  202 means the request was recorded, NOT that a confirmation email was sent.
-  Email is normalized; duplicate requests cannot overwrite existing information
-  or reactivate an unsubscribed contact. All new contacts are Pending. GET
-  `/api/admin/newsletter` is admin-only/read-only. No anonymous Data API grants or
-  RLS policies on subscriber data. No email provider, opt-in token, unsubscribe
-  endpoint, campaign sending or fulfillment yet. No fake local fallback.
+  202 acknowledges a request; it does not prove inbox delivery. A private durable
+  queue sends confirmation through Resend. New contacts remain Pending until POST
+  `/api/newsletter/confirm` validates their signed link. POST
+  `/api/newsletter/unsubscribe` cancels pending emails and sets Unsubscribed.
+  Duplicate signups cannot overwrite personal data or reactivate an unsubscribed
+  contact. GET `/api/admin/newsletter` remains admin-only/read-only. Both newsletter
+  tables have RLS and no Data API grants/policies. No campaign sending or fulfillment yet.
 - Signup limit: 15 requests/minute/IP; quote limit: 60/minute/IP. Limits are bounded
   in process memory, not shared across replicas. Express trust proxy stays off.
   Configure a reviewed trusted proxy and shared edge limiter before public hosting.
@@ -176,7 +177,8 @@ Keep sibling FE/Admin repos alongside this repo for cross-repo contract tests.
 
 User decisions: MoMo selected but no merchant/keys; VND; physical delivery within
 Vietnam, shipping fee undecided; primarily digital PDF by email, optionally a
-YouTube link. Resend chosen for email; sender domain/account/API key not yet configured. Deployment domain/hosting undecided.
+YouTube link. Resend confirmation is now integrated with verified `mail.leeanhhuy.com`;
+local links use this machine, not a deployed website. Deployment domain/hosting undecided.
 Prepare merchant sandbox access and sender domain, then implement durable orders,
 server price snapshots, payment attempts/idempotency, signed IPN matched to stored
 partner/order/amount, delivery outbox/retry and private PDF access. Never fulfill
@@ -190,4 +192,83 @@ Official references for the next implementation:
 - https://supabase.com/docs/guides/storage/buckets/fundamentals
 - https://supabase.com/docs/guides/storage/security/access-control
 
-Resend references: https://resend.com/docs/dashboard/domains/introduction and https://resend.com/docs/dashboard/broadcasts/introduction. Provider choice is approved; no account creation, purchase or email sending has been performed.
+## Newsletter email — 2026-11-06
+
+Migration `20261106101724_newsletter_email.sql` was created with Supabase CLI and
+kept in this repository's existing migration directory. It adds confirmation
+timestamps/nonce and a private `newsletter_email` outbox; it does not send to or
+activate old contacts. Run `node scripts/newsletter-email-migrate.cjs` for read-only
+audit, then `--apply` for the tested additive migration against the exact LAH host.
+The runner verifies TLS, effective table/column grants, RLS and unchanged row counts.
+Applied remotely: `reports/newsletter-email-migration-2026-11-06T10-27-06-061Z.json`.
+
+Backend-only configuration (see `.env.example`; preserve an existing `.env`):
+
+- `NEWSLETTER_EMAIL_ENABLED=true` enables signup queuing and the worker.
+- `RESEND_API_KEY`: Sending access scoped to the verified domain. Never put in Vite.
+- `RESEND_FROM="LAH <notifications@mail.leeanhhuy.com>"`.
+- `NEWSLETTER_PUBLIC_URL`: website origin only. HTTPS required in production;
+  loopback HTTP is accepted only outside production. Current local origin is
+  `http://127.0.0.1:5173`; links work only on this machine while FE/API run.
+- `NEWSLETTER_TOKEN_SECRET`: 32 random bytes encoded as base64url (43 characters).
+  Keep private and stable independently of the Resend key. Rotating it invalidates
+  existing confirmation/unsubscribe links. Back it up privately with configuration.
+
+`npm start` starts the worker alongside HTTP. The worker claims one due email every
+2 seconds using a 120-second lease and short `FOR UPDATE SKIP LOCKED` transaction.
+Provider calls are outside the transaction, timeout after 10 seconds, reject
+redirects, and use `newsletter-confirm/<job UUID>` as the stable Idempotency-Key.
+Network/429/5xx/409 failures retry with bounded backoff, at most six attempts;
+permanent failures stop. No retries after 23 hours (inside Resend's 24-hour
+idempotency window). Failed/expired jobs require a new signup request; there is no
+manual replay endpoint. Payload is cleared after Sent/Failed/Cancelled. Sent means
+provider acceptance, not delivered/opened. Raw provider responses, tokens, recipients
+and keys are never logged by this integration.
+
+Confirmation links expire after 24 hours, are HMAC-signed with purpose/subscriber/
+nonce, and must match current DB state. Requests for the same Pending address can
+queue a new link at most once per hour; previous confirmation links then stop
+working. Unsubscribe links remain usable across confirmation rotation. Active and
+Unsubscribed addresses get the same generic signup response but no new email.
+Resubscription after Unsubscribed is deliberately not implemented. GET/render never
+changes consent: the website reads the token from a URL fragment, requires an
+explicit button, sends it only in a POST body and removes it from the URL on success.
+An already in-flight provider request may finish after cancellation; it never
+reactivates the subscriber. Confirmation/unsubscribe continue working with sending disabled if the token secret
+is present. Only explicit new signups trigger email; no subscriber backfill.
+
+Operational check (private DB access, no recipient/token output):
+
+```sql
+SELECT status, count(*) FROM newsletter_email GROUP BY status;
+SELECT status, error_code, count(*) FROM newsletter_email
+WHERE created_at > now() - interval '1 day' GROUP BY status, error_code;
+```
+
+Resolve `RESEND_HTTP_401/403` by checking the backend key/domain permission;
+`RESEND_HTTP_422` by checking sender/payload in Resend. After fixing configuration,
+restart the backend and request another signup after the address cooldown. Never
+replay old payloads outside the idempotency window or activate contacts manually.
+The key originally supplied in chat should be revoked/replaced before production.
+
+Verification: BE build and local PostgreSQL suite **53/53 pass**, FE build and
+**51/51 pass**. This also corrected an old Store ACL test fixture that lacked the
+now-required `delivery_type`; no Store runtime behavior changed. Browser QA at
+375px/1440px verified Pending on link-open, explicit confirm to Active, unsubscribe
+to Unsubscribed, repeat-safe cancellation and invalid-link error, using local DB.
+One user-authorized live confirmation email was accepted by Resend on the first
+attempt. The user confirmed Gmail receipt and clicked the confirmation; a read-only
+Supabase check verified Active with confirmed_at `2026-11-06T10:38:19.278Z`.
+Anonymous Data API GET on the email queue returned 401. The real confirmed contact
+is retained; isolated browser QA contact data is removed with the disposable DB.
+
+Scope is subscription confirmation/unsubscribe, not composing or broadcasting
+newsletters. Before public rollout configure HTTPS origins/routing, a supervised
+always-running worker, reviewed proxy/shared abuse limits, operational monitoring,
+bounce/complaint handling and a campaign workflow that sends only to Active users
+and honors suppression/unsubscribe. No campaign emails or PDF delivery are enabled.
+
+References:
+- https://resend.com/docs/api-reference/emails/send-email
+- https://resend.com/docs/dashboard/emails/idempotency-keys
+- https://resend.com/docs/dashboard/broadcasts/introduction

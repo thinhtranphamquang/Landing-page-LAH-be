@@ -15,6 +15,7 @@ const db=knex({client:'pg',connection:'postgresql://lah_test:lah_test_local@127.
    await trx('category').insert([{category_id:'music',label:'MUSIC'},{category_id:'merch',label:'MERCH'}]).onConflict('category_id').ignore();
    await trx.raw(fs.readFileSync('src/database/migrations/004_cms_content.sql','utf8'));
    await trx.raw(fs.readFileSync('src/database/migrations/006_newsletter.sql','utf8'));
+   await trx.raw(fs.readFileSync('src/database/migrations/20261106101724_newsletter_email.sql','utf8'));
   });
   console.log('Local test DB ready (no sample products).');
  }finally{await db.destroy();}
