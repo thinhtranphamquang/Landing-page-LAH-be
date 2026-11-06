@@ -6,6 +6,7 @@ export interface Product {
   title: string;
   type: string;
   price: number;
+  delivery_type: "DIGITAL" | "PHYSICAL";
   status?: ProductStatus;
   ships_on: string;
   image_url: string;

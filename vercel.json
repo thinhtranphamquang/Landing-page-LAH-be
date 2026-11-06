@@ -1,9 +1,16 @@
 {
-  "version": 2,
-  "builds": [
-    { "src": "src/index.ts", "use": "@vercel/node" }
-  ],
-  "routes": [
-    { "src": "/(.*)", "dest": "src/index.ts" }
-  ]
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "npm run build",
+  "outputDirectory": "public",
+  "regions": ["syd1"],
+  "functions": {
+    "api/index.js": { "includeFiles": "certs/**", "maxDuration": 60 },
+    "api/newsletter-worker.js": {
+      "includeFiles": "certs/**",
+      "maxDuration": 60,
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "lah-newsletter-confirmation", "retryAfterSeconds": 60 }]
+    }
+  },
+  "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }]
 }

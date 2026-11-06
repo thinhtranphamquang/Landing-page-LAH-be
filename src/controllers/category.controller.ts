@@ -8,11 +8,6 @@ export default {
     try {
       const categories = await categoryService.getAllCategories();
 
-      if (!categories) {
-        res.status(404).json({ message: "No categories found" });
-        return;
-      }
-
       res.status(200).json(categories);
     } catch (error) {
       console.error(error);

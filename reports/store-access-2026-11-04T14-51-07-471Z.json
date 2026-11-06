@@ -1,0 +1,136 @@
+{
+  "project": "lfnaagqmelgibnghkhjr",
+  "timestamp": "2026-11-04T14:51:07.472Z",
+  "before": {
+    "tables": [
+      {
+        "relname": "category",
+        "owner": "postgres",
+        "relrowsecurity": false,
+        "relforcerowsecurity": false,
+        "relacl": "{postgres=arwdDxtm/postgres,anon=arwdDxtm/postgres,authenticated=arwdDxtm/postgres,service_role=arwdDxtm/postgres}"
+      },
+      {
+        "relname": "product",
+        "owner": "postgres",
+        "relrowsecurity": false,
+        "relforcerowsecurity": false,
+        "relacl": "{postgres=arwdDxtm/postgres,anon=arwdDxtm/postgres,authenticated=arwdDxtm/postgres,service_role=arwdDxtm/postgres}"
+      }
+    ],
+    "policies": [],
+    "counts": [
+      {
+        "categories": "0",
+        "products": "0"
+      }
+    ],
+    "permissions": [
+      {
+        "rolname": "anon",
+        "table_name": "public.category",
+        "can_select": true,
+        "can_mutate": true,
+        "can_mutate_columns": true
+      },
+      {
+        "rolname": "anon",
+        "table_name": "public.product",
+        "can_select": true,
+        "can_mutate": true,
+        "can_mutate_columns": true
+      },
+      {
+        "rolname": "authenticated",
+        "table_name": "public.category",
+        "can_select": true,
+        "can_mutate": true,
+        "can_mutate_columns": true
+      },
+      {
+        "rolname": "authenticated",
+        "table_name": "public.product",
+        "can_select": true,
+        "can_mutate": true,
+        "can_mutate_columns": true
+      }
+    ]
+  },
+  "committed": true,
+  "after": {
+    "tables": [
+      {
+        "relname": "category",
+        "owner": "postgres",
+        "relrowsecurity": true,
+        "relforcerowsecurity": false,
+        "relacl": "{postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres,anon=r/postgres,authenticated=r/postgres}"
+      },
+      {
+        "relname": "product",
+        "owner": "postgres",
+        "relrowsecurity": true,
+        "relforcerowsecurity": false,
+        "relacl": "{postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres,anon=r/postgres,authenticated=r/postgres}"
+      }
+    ],
+    "policies": [
+      {
+        "schemaname": "public",
+        "tablename": "category",
+        "policyname": "lah_store_public_read",
+        "permissive": "PERMISSIVE",
+        "roles": "{anon,authenticated}",
+        "cmd": "SELECT",
+        "qual": "true",
+        "with_check": null
+      },
+      {
+        "schemaname": "public",
+        "tablename": "product",
+        "policyname": "lah_store_public_read",
+        "permissive": "PERMISSIVE",
+        "roles": "{anon,authenticated}",
+        "cmd": "SELECT",
+        "qual": "true",
+        "with_check": null
+      }
+    ],
+    "counts": [
+      {
+        "categories": "0",
+        "products": "0"
+      }
+    ],
+    "permissions": [
+      {
+        "rolname": "anon",
+        "table_name": "public.category",
+        "can_select": true,
+        "can_mutate": false,
+        "can_mutate_columns": false
+      },
+      {
+        "rolname": "anon",
+        "table_name": "public.product",
+        "can_select": true,
+        "can_mutate": false,
+        "can_mutate_columns": false
+      },
+      {
+        "rolname": "authenticated",
+        "table_name": "public.category",
+        "can_select": true,
+        "can_mutate": false,
+        "can_mutate_columns": false
+      },
+      {
+        "rolname": "authenticated",
+        "table_name": "public.product",
+        "can_select": true,
+        "can_mutate": false,
+        "can_mutate_columns": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,105 @@
+{
+  "at": "2026-11-06T08:43:33.515Z",
+  "before": {
+    "storeCounts": {
+      "categories": "2",
+      "products": "0"
+    },
+    "newsletter": {
+      "name": null
+    },
+    "deliveryColumn": [],
+    "policies": [
+      {
+        "schemaname": "public",
+        "tablename": "category",
+        "policyname": "lah_store_public_read",
+        "cmd": "SELECT",
+        "roles": "{anon,authenticated}"
+      },
+      {
+        "schemaname": "public",
+        "tablename": "product",
+        "policyname": "lah_store_public_read",
+        "cmd": "SELECT",
+        "roles": "{anon,authenticated}"
+      }
+    ]
+  },
+  "after": {
+    "storeCounts": {
+      "categories": "2",
+      "products": "0"
+    },
+    "newsletter": {
+      "name": "newsletter_subscriber"
+    },
+    "deliveryColumn": [
+      {
+        "column_name": "delivery_type",
+        "is_nullable": "NO"
+      }
+    ],
+    "policies": [
+      {
+        "schemaname": "public",
+        "tablename": "category",
+        "policyname": "lah_store_public_read",
+        "cmd": "SELECT",
+        "roles": "{anon,authenticated}"
+      },
+      {
+        "schemaname": "public",
+        "tablename": "product",
+        "policyname": "lah_store_public_read",
+        "cmd": "SELECT",
+        "roles": "{anon,authenticated}"
+      }
+    ]
+  },
+  "grants": [
+    {
+      "role": "anon",
+      "table": "product",
+      "reads": true,
+      "writes": false,
+      "column_writes": false
+    },
+    {
+      "role": "anon",
+      "table": "category",
+      "reads": true,
+      "writes": false,
+      "column_writes": false
+    },
+    {
+      "role": "anon",
+      "table": "newsletter_subscriber",
+      "reads": false,
+      "writes": false,
+      "column_writes": false
+    },
+    {
+      "role": "authenticated",
+      "table": "product",
+      "reads": true,
+      "writes": false,
+      "column_writes": false
+    },
+    {
+      "role": "authenticated",
+      "table": "category",
+      "reads": true,
+      "writes": false,
+      "column_writes": false
+    },
+    {
+      "role": "authenticated",
+      "table": "newsletter_subscriber",
+      "reads": false,
+      "writes": false,
+      "column_writes": false
+    }
+  ],
+  "committed": true
+}

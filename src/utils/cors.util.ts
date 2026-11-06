@@ -1,20 +1,24 @@
 // src/utils/cors.util.ts
 import cors from "cors";
+import { RequestHandler } from "express";
 
-const allowedOrigins = (process.env.CORS_ORIGIN ?? "*").split(",");
+export function createCorsMiddleware(config: string): RequestHandler {
+  const origins = config.split(",").map(value => value.trim()).filter(Boolean);
+  const wildcard = origins.length === 1 && origins[0] === "*";
+  const middleware = cors({
+    origin: wildcard ? "*" : origins,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+  });
+  return (req, res, next) => {
+    const origin = req.get("Origin");
+    if (origin && !wildcard && !origins.includes(origin)) {
+      res.vary("Origin");
+      res.status(403).json({ message: "Origin is not allowed" });
+      return;
+    }
+    middleware(req, res, next);
+  };
+}
 
-const corsOptions: cors.CorsOptions = {
-  origin: allowedOrigins.length === 1 && allowedOrigins[0] === "*"
-    ? "*"
-    : (origin, callback) => {
-        if (!origin || allowedOrigins.includes(origin)) {
-          callback(null, true);
-        } else {
-          callback(new Error("Not allowed by CORS"));
-        }
-      },
-  methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
-  allowedHeaders: ["Content-Type", "Authorization"],
-};
-
-export default cors(corsOptions);
+export default createCorsMiddleware(process.env.CORS_ORIGIN ?? (process.env.NODE_ENV === "production" ? "" : "*"));

@@ -1,11 +1,7 @@
 import { Router } from "express";
-import paymentController from "../controllers/payment.controller";
-
+import { checkoutUnavailable } from "./checkout.route";
 const router = Router();
-
-router.post("/momo", paymentController.createMomoPayment);
-
-router.post("/momo/ipn", paymentController.momoIPN);
-
+// Retired sandbox scaffold: no client-priced charge or unverified IPN acceptance.
+router.post("/momo", checkoutUnavailable);
+router.post("/momo/ipn", checkoutUnavailable);
 export default router;
-

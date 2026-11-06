@@ -1,0 +1,52 @@
+# Changelog — LAH Backend
+
+Ghi nhận theo ngày Asia/Bangkok (UTC+7). Bằng chứng mới không thay thế lịch sử kiểm thử cũ.
+
+## 2026-11-06 — Sửa Vercel production và worker newsletter
+
+- Production kết nối Supabase transaction pooler bằng TLS có xác minh CA; pool tối đa 3 connection/function.
+- CORS exact allowlist, trim cấu hình, origin không được phép trả 403 thay vì lỗi 500.
+- Tách HTTP/Queue thành Vercel Functions, đóng gói CA, chạy cùng region Sydney với DB.
+- Vercel Queue chỉ mang job UUID; DB vẫn giữ payload private, lease/backoff/idempotency và giới hạn 6 lần/23 giờ.
+- Signup rollback nếu publish queue thất bại; consumer xử lý race trước commit, duplicate và orphan an toàn.
+- Không khởi động polling interval trên Vercel; standalone Node vẫn dùng worker cũ.
+- Build và **56/56 tests** với PostgreSQL QA local đạt. Không migration remote hoặc reset DB.
+- `/ready`, CMS/categories trên domain API trả 200; anonymous auth 401; đúng CORS cho FE/Admin.
+- Người dùng xác nhận đăng nhập Admin thật; email production được Resend nhận sau 1 lần và DB xác nhận Active lúc `2026-11-06T12:22:28.423Z`.
+- Chi tiết vận hành/nhánh/giới hạn: `docs/VERCEL_DEPLOYMENT_2026-11-06.md`.
+
+## 2026-11-06 — Resend newsletter
+
+### Thay đổi
+
+- Gửi email xác nhận qua Resend bằng cấu hình riêng của backend; không thêm secret vào frontend.
+- Lưu đăng ký Pending và hàng đợi email trong một transaction; chỉ chuyển Active sau khi người dùng bấm xác nhận.
+- Thêm POST `/api/newsletter/confirm` và `/api/newsletter/unsubscribe`; link ký HMAC riêng theo mục đích, xác nhận hết hạn sau 24 giờ.
+- Thử gửi lại có backoff, lease và idempotency key; giới hạn 6 lần và dừng trước 23 giờ. Xóa payload sau khi job kết thúc.
+- Giới hạn yêu cầu email xác nhận 1 lần/giờ/địa chỉ; giữ nguyên dữ liệu liên hệ khi đăng ký lặp; không tự tái kích hoạt Unsubscribed.
+- Migration `20261106101724_newsletter_email.sql`: thêm thông tin xác nhận và bảng private `newsletter_email`, RLS và thu hồi cả table/column grants của Data API.
+- Thêm runner audit/apply migration, cấu hình mẫu và hướng dẫn xử lý lỗi gửi email trong README.
+- Sửa fixture kiểm thử quyền Store thiếu trường `delivery_type`; không đổi hành vi Store.
+
+### Kiểm chứng
+
+- Build đạt; `npm run test:db`: **53/53 PASS**, PostgreSQL local, provider email giả lập.
+- Migration đã áp dụng Supabase sau kiểm thử; [report metadata](reports/newsletter-email-migration-2026-11-06T10-27-06-061Z.json). Không reset hoặc seed dữ liệu remote.
+- Data API anonymous đọc hàng đợi trả 401.
+- Một email thử được người dùng cho phép: Resend chấp nhận lần đầu, người dùng nhận Gmail và bấm xác nhận; DB ghi nhận Active.
+- Kiểm thử browser local chứng minh GET link không đổi consent, confirm/hủy và lỗi link hoạt động.
+
+### Vận hành và giới hạn
+
+- Cần áp dụng migration trước khi bật `NEWSLETTER_EMAIL_ENABLED`; cấu hình theo `.env.example` và README.
+- Giữ `NEWSLETTER_TOKEN_SECRET` riêng tư, ổn định; thay API key Resend không cần đổi secret ký link.
+- Link đang dùng website local. Khi deploy cần HTTPS, backend/worker chạy liên tục và cấu hình origin đúng.
+- Chưa có campaign, bounce/complaint webhook, resubscribe, đơn hàng, thanh toán hoặc giao PDF.
+
+## 2026-11-06 — Baseline được đưa lên GitHub cùng đợt
+
+- `d562914`: chuẩn hóa Express/TypeScript, xác thực Supabase admin, Store CRUD/contracts, TLS và kiểm thử DB; scaffold không dùng được chuyển sang `legacy/`.
+- `d56787d`: CMS Nháp/Xuất bản, media private Supabase Storage, lưu newsletter DB, giá VND và checkout quote từ giá server.
+- MoMo/checkout/IPN chưa hoàn thiện được giữ đóng; không nhận tổng tiền client hoặc tạo thành công giả.
+
+Xem [nhật ký liên repo và công việc tiếp theo](docs/LAH_CHANGES_2026-11-06.md).
