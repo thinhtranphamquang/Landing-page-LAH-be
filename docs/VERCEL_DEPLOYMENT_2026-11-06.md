@@ -74,6 +74,14 @@ only RESEND_API_KEY and redeploy, keeping NEWSLETTER_TOKEN_SECRET unchanged.
 - User confirmed production Admin login, receipt and confirmation of the authorized
   production test email. Resend acceptance after1 attempt; Supabase Active,
   confirmed_at2026-11-06T12:22:28.423Z. Original Active subscription preserved.
+- The first test had a local worker sharing the DB, so it did not independently
+  prove cloud delivery. A second explicitly authorized test stopped local API/worker
+  PID28884 and verified port3001 closed before POSTing through the production domain.
+  Vercel Queue alone processed the new job: created_at2026-11-06T12:30:40.277Z,
+  Sent at2026-11-06T12:30:47.108Z, attempts1, error_code null. No local worker was
+  restarted until Sent was observed. This proves delivery does not depend on the PC;
+  Sent still means provider acceptance, not recipient opening. Local API restored
+  afterward. Use separate development data before further newsletter development.
 - Runtime error/warning scan after API smoke test found no records; this is a
   bounded observation, not continuous monitoring. No monitoring drain configured here.
 
