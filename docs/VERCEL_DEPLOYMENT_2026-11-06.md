@@ -1,5 +1,25 @@
 # LAH Vercel production repair — 06/11/2026
 
+## Post-merge verification
+
+The user merged all three repositories. Vercel built and assigned Production to:
+
+| Application | Branch / commit | Deployment |
+| --- | --- | --- |
+| FE | release / d0329dd | dpl_FJMrJz7PUKnoSejjvx2UDtgewPCo |
+| BE | release / b6e48ef | dpl_749acJTPcW5TkPvgdBUNthrgd4cy |
+| Admin | main / 127c927 | dpl_38vJJhrSkQrSbqC6zY3omRkZfT6t |
+
+All three are READY and custom domains point to these deployments. Read-only HTTP
+checks confirmed /ready, CMS collections and FE/Admin deep links return 200.
+FE/Admin source trees match the reviewed fixes. BE main/release match each other,
+but their lockfile differs from the reviewed version and is invalid JSON at line2016.
+Other backend files are unchanged. The repair on `codex/fix-release-lockfile`
+restores the exact lockfile from4f55274, matching current package.json with Queue0.11.0.
+npm ci dry-run and build pass; no package upgrades, DB writes or new email tests.
+Merge this follow-up into main, then release, to restore reproducible installs.
+The deployment evidence below describes the earlier manually promoted builds.
+
 ## Configuration and releases
 
 Team `2709tbbs-projects`; three independent projects/repositories:
