@@ -194,6 +194,10 @@ Official references for the next implementation:
 
 ## Newsletter email — 2026-11-06
 
+Production update: see [Vercel deployment log](docs/VERCEL_DEPLOYMENT_2026-11-06.md).
+Vercel now uses a durable Queue consumer; the interval described below applies to
+standalone Node only. Production website/email origin is `https://www.leeanhhuy.com`.
+
 Migration `20261106101724_newsletter_email.sql` was created with Supabase CLI and
 kept in this repository's existing migration directory. It adds confirmation
 timestamps/nonce and a private `newsletter_email` outbox; it does not send to or

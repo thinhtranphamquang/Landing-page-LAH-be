@@ -2,3 +2,5 @@
 /dist
 /.env
 /supabase/.temp/
+.vercel
+.env*
