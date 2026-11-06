@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import db from '../utils/db.util';
 import { confirmationEmail, newsletterConfig, readNewsletterToken } from './newsletterEmail.service';
+import { enqueueNewsletterEmail } from './newsletterQueue.service';
 
-export async function requestNewsletterSignup(body: { email: string; firstName: string; lastName: string; country: string }) {
+export async function requestNewsletterSignup(body: { email: string; firstName: string; lastName: string; country: string }, enqueue = enqueueNewsletterEmail) {
   newsletterConfig(); // Fail clearly, including for duplicates, when sending is not configured.
   await db.transaction(async trx => {
     const email = body.email.toLowerCase();
@@ -24,6 +25,9 @@ export async function requestNewsletterSignup(body: { email: string; firstName: 
     });
     await trx('newsletter_subscriber').where({ id: subscriber.id }).update({ confirmation_id: id,
       confirmation_expires_at: new Date(expires), confirmation_requested_at: new Date(now), consent_version: 'newsletter-double-opt-in-v1' });
+    // Commit only after queue acceptance; failed publishing rolls back the cooldown.
+    // Workers racing the commit retry missing rows. Rolled-back IDs never send.
+    await enqueue(id);
   });
 }
 

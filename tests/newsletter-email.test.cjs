@@ -12,6 +12,7 @@ process.env.NEWSLETTER_TOKEN_SECRET = 'b'.repeat(43);
 const email = require('../dist/services/newsletterEmail.service');
 const service = require('../dist/services/newsletter.service');
 const { dispatchNewsletterEmail } = require('../dist/services/newsletterWorker.service');
+const { consumeNewsletterEmail, NewsletterRetry } = require('../dist/services/newsletterQueue.service');
 const db = require('../dist/utils/db.util').default;
 after(() => db.destroy());
 const fields = { email:'fan@example.com',firstName:'Fan',lastName:'LAH',country:'Vietnam' };
@@ -127,6 +128,36 @@ test('newsletter queue, consent lifecycle, cooldown, concurrency and crash recov
       // A cancellation link remains useful even when a confirmation is rotated.
       assert.equal(await service.applyNewsletterAction('unsubscribe',links.unsubscribe),true);
       assert.equal(await db('newsletter_email').where({status:'Pending'}).first(),undefined);
+    });
+    await t.test('queue publish failure rolls back signup and cooldown; accepted message contains only the job ID',async()=>{
+      const input={...fields,email:'queue-rollback@example.com'};
+      await assert.rejects(service.requestNewsletterSignup(input,async()=>{throw Error('Queue unavailable');}));
+      assert.equal(await db('newsletter_subscriber').where({email:input.email}).first(),undefined);
+      let enqueued;
+      await service.requestNewsletterSignup(input,async id=>{enqueued=id;});
+      assert.equal((await db('newsletter_subscriber').where({email:input.email}).first()).confirmation_id,enqueued);
+      await db('newsletter_email').where({id:enqueued}).update({status:'Cancelled',payload:{}});
+    });
+    await t.test('queue consumer targets one ID, retries leased/delayed jobs, and acknowledges duplicates/orphans safely',async()=>{
+      const missing=randomUUID();
+      await assert.rejects(consumeNewsletterEmail({jobId:missing},new Date()),NewsletterRetry);
+      await consumeNewsletterEmail({jobId:missing},new Date(Date.now()-180000));
+      await consumeNewsletterEmail({jobId:'invalid'},new Date());
+      await service.requestNewsletterSignup({...fields,email:'queue-one@example.com'});
+      await service.requestNewsletterSignup({...fields,email:'queue-two@example.com'});
+      const subscriber=await db('newsletter_subscriber').where({email:'queue-two@example.com'}).first();
+      const id=subscriber.confirmation_id;
+      await db('newsletter_email').where({id}).update({next_attempt_at:new Date(Date.now()+60000)});
+      let calls=0;
+      const dispatch=(_unused,jobId)=>dispatchNewsletterEmail(async(_payload,sentId)=>{calls++;assert.equal(sentId,id);return 'queue-fixture';},jobId);
+      await assert.rejects(consumeNewsletterEmail({jobId:id},new Date(),dispatch),e=>e instanceof NewsletterRetry&&e.afterSeconds>0);
+      assert.equal(calls,0);
+      await db('newsletter_email').where({id}).update({next_attempt_at:new Date(0)});
+      await consumeNewsletterEmail({jobId:id},new Date(),dispatch);
+      await consumeNewsletterEmail({jobId:id},new Date(),dispatch);
+      assert.equal(calls,1);
+      const other=await db('newsletter_subscriber').where({email:'queue-one@example.com'}).first();
+      assert.equal((await db('newsletter_email').where({id:other.confirmation_id}).first()).status,'Pending');
     });
   } finally {await db.raw('SET search_path TO public');await db.raw('DROP SCHEMA ?? CASCADE',[schema]);}
 });

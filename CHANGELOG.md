@@ -1,6 +1,19 @@
 # Changelog — LAH Backend
 
-Ghi nhận theo ngày Asia/Bangkok (UTC+7). Đây là bản phát triển, chưa triển khai production.
+Ghi nhận theo ngày Asia/Bangkok (UTC+7). Bằng chứng mới không thay thế lịch sử kiểm thử cũ.
+
+## 2026-11-06 — Sửa Vercel production và worker newsletter
+
+- Production kết nối Supabase transaction pooler bằng TLS có xác minh CA; pool tối đa 3 connection/function.
+- CORS exact allowlist, trim cấu hình, origin không được phép trả 403 thay vì lỗi 500.
+- Tách HTTP/Queue thành Vercel Functions, đóng gói CA, chạy cùng region Sydney với DB.
+- Vercel Queue chỉ mang job UUID; DB vẫn giữ payload private, lease/backoff/idempotency và giới hạn 6 lần/23 giờ.
+- Signup rollback nếu publish queue thất bại; consumer xử lý race trước commit, duplicate và orphan an toàn.
+- Không khởi động polling interval trên Vercel; standalone Node vẫn dùng worker cũ.
+- Build và **56/56 tests** với PostgreSQL QA local đạt. Không migration remote hoặc reset DB.
+- `/ready`, CMS/categories trên domain API trả 200; anonymous auth 401; đúng CORS cho FE/Admin.
+- Người dùng xác nhận đăng nhập Admin thật; email production được Resend nhận sau 1 lần và DB xác nhận Active lúc `2026-11-06T12:22:28.423Z`.
+- Chi tiết vận hành/nhánh/giới hạn: `docs/VERCEL_DEPLOYMENT_2026-11-06.md`.
 
 ## 2026-11-06 — Resend newsletter
 

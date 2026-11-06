@@ -3,12 +3,13 @@ import db from '../utils/db.util';
 import { EmailPayload, EmailSendError, newsletterConfig, sendResendEmail } from './newsletterEmail.service';
 
 type Sender = (payload: EmailPayload, id: string) => Promise<string>;
-export async function dispatchNewsletterEmail(send: Sender = sendResendEmail): Promise<string> {
+export async function dispatchNewsletterEmail(send: Sender = sendResendEmail, jobId?: string): Promise<string> {
   newsletterConfig();
   const job = await db.transaction(async trx => {
     const now = new Date();
     const row = await trx('newsletter_email').where({ status: 'Pending' }).where('next_attempt_at', '<=', now)
       .andWhere(builder => builder.whereNull('lease_until').orWhere('lease_until', '<=', now))
+      .modify(query => { if (jobId) query.where({ id: jobId }); })
       .orderBy('next_attempt_at').forUpdate().skipLocked().first();
     if (!row) return null;
     const subscriber = await trx('newsletter_subscriber').where({ id: row.subscriber_id }).first();
@@ -43,7 +44,7 @@ export async function dispatchNewsletterEmail(send: Sender = sendResendEmail): P
 }
 
 export function startNewsletterWorker(): () => void {
-  if (process.env.NEWSLETTER_EMAIL_ENABLED !== 'true') return () => {};
+  if (process.env.VERCEL || process.env.NEWSLETTER_EMAIL_ENABLED !== 'true') return () => {};
   newsletterConfig();
   let busy = false;
   let stopped = false;
