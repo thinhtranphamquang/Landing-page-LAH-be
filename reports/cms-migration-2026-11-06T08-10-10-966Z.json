@@ -1,0 +1,76 @@
+{
+  "at": "2026-11-06T08:10:10.966Z",
+  "before": {
+    "storeCounts": {
+      "categories": "2",
+      "products": "0"
+    },
+    "cms": {
+      "name": null
+    },
+    "bucket": [
+      {
+        "id": "lah-cms",
+        "public": false,
+        "file_size_limit": "5242880",
+        "allowed_mime_types": [
+          "image/png",
+          "image/jpeg",
+          "image/webp"
+        ]
+      }
+    ],
+    "policies": []
+  },
+  "after": {
+    "storeCounts": {
+      "categories": "2",
+      "products": "0"
+    },
+    "cms": {
+      "name": "cms_content"
+    },
+    "bucket": [
+      {
+        "id": "lah-cms",
+        "public": false,
+        "file_size_limit": "5242880",
+        "allowed_mime_types": [
+          "image/png",
+          "image/jpeg",
+          "image/webp"
+        ]
+      }
+    ],
+    "policies": [
+      {
+        "schemaname": "storage",
+        "tablename": "objects",
+        "policyname": "lah_cms_image_read",
+        "cmd": "SELECT",
+        "roles": "{anon,authenticated}",
+        "qual": "((bucket_id = 'lah-cms'::text) AND ((((auth.jwt() -> 'app_metadata'::text) ->> 'role'::text) = 'admin'::text) OR (EXISTS ( SELECT 1\n   FROM cms_content c\n  WHERE ((c.status = 'Published'::text) AND ((c.data ->> 'imageUrl'::text) = ('/api/media/'::text || objects.name)))))))",
+        "with_check": null
+      },
+      {
+        "schemaname": "storage",
+        "tablename": "objects",
+        "policyname": "lah_cms_image_upload",
+        "cmd": "INSERT",
+        "roles": "{authenticated}",
+        "qual": null,
+        "with_check": "((bucket_id = 'lah-cms'::text) AND (((auth.jwt() -> 'app_metadata'::text) ->> 'role'::text) = 'admin'::text) AND (name ~ '^[a-f0-9-]{36}\\.(png|jpg|webp)$'::text))"
+      },
+      {
+        "schemaname": "public",
+        "tablename": "cms_content",
+        "policyname": "lah_cms_published_read",
+        "cmd": "SELECT",
+        "roles": "{public}",
+        "qual": "(status = 'Published'::text)",
+        "with_check": null
+      }
+    ]
+  },
+  "committed": true
+}

@@ -1,192 +1,39 @@
-import { Request, Response, NextFunction } from 'express';
-import jwt, { JsonWebTokenError, TokenExpiredError, NotBeforeError } from 'jsonwebtoken';
+import { RequestHandler } from "express";
+import axios from "axios";
 
-import { JWTPayload } from '../types/auth';
-import departmentService from '../services/department.service';
-
-import '../global/globalJWTPayload';
-
-
-const isAdministrator = (req: Request): boolean => {
-    return req.user?.sysrole_name === 'Administrator';
-};
-const isHR = (req: Request): boolean => {
-    return req.user?.sysrole_name === 'Trưởng ban HR';
-};
-
-const checkUserRole = (req: Request, res: Response, requiredRoles: string[], next: NextFunction) => {
-    const userRole = req.user?.sysrole_name;
-
-    if (!userRole || !requiredRoles.includes(userRole)) {
-        return res.status(403).json("You do not have permission to access this resource!");
+export const requireAdmin: RequestHandler = async (req, res, next) => {
+  const match = /^Bearer ([^\s]+)$/i.exec(req.headers.authorization ?? "");
+  if (!match) {
+    res.status(401).json({ message: "Authentication required" });
+    return;
+  }
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_PUBLISHABLE_KEY;
+  if (!url || !key) {
+    res.status(503).json({ message: "Authentication is not configured" });
+    return;
+  }
+  try {
+    const { data: user } = await axios.get(`${url.replace(/\/$/, "")}/auth/v1/user`, {
+      headers: { apikey: key, Authorization: `Bearer ${match[1]}` },
+      timeout: 5000,
+      maxRedirects: 0,
+    });
+    if (!user?.id) {
+      res.status(401).json({ message: "Invalid session" });
+      return;
     }
-
+    // Only server-managed app_metadata; never trust user_metadata or client claims.
+    if (user.app_metadata?.role !== "admin") {
+      res.status(403).json({ message: "Administrator access required" });
+      return;
+    }
+    res.locals.adminUser = { id: user.id, email: user.email, role: "admin" };
     next();
+  } catch (error) {
+    const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+    res.status(status === 401 || status === 403 ? 401 : 503).json({
+      message: status === 401 || status === 403 ? "Invalid or expired session" : "Authentication service unavailable",
+    });
+  }
 };
-
-const authGuard = {
-    verifyToken: (req: Request, res: Response, next: NextFunction) => {
-        const token = req.headers.authorization;
-        if (token) {
-            const accessToken = token.split(' ')[1];
-            jwt.verify(accessToken, process.env.JWT_SECRET, (err: JsonWebTokenError | TokenExpiredError | NotBeforeError | null, decoded: JWTPayload) => {
-                if (err) {
-                    if (err.name === 'TokenExpiredError') {
-                        console.log("Token has expired:", err);
-                        return res.status(401).json("Token has expired!");
-                    }
-                    console.log("Token verification error:", err);
-                    return res.status(403).json("Token is not valid!");
-                }
-                req.user = decoded;
-                // console.log("Decoded Token:", decoded);
-                next();
-            });
-        } else {
-            return res.status(401).json("You are not authenticated!");
-        }
-    },
-
-    verifyRoles: (requiredRoles: string[]) => {
-        return (req: Request, res: Response, next: NextFunction) => {
-            authGuard.verifyToken(req, res, () => {
-                checkUserRole(req, res, requiredRoles, next);
-            });
-        };
-    },
-    verifyDepartment: () => {
-        return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-            try {
-                if (isAdministrator(req)) {
-                    return next();
-                }
-                else if (isHR(req)) {
-                    return next();
-                }
-                const userId1 = req.user?.personnel_id;
-                const userId2 = req.body['id'] || req.query['id'] || req.params['id'];
-
-                if (!userId1 || !userId2) {
-                    res.status(400).json("Missing user IDs for department verification!");
-                    return;
-                }
-
-                const isSameDepartment = await departmentService.checkDepartmentMatch(userId1, userId2);
-
-                if (!isSameDepartment) {
-                    res.status(403).json("You do not have permission to access this resource!");
-                    return;
-                }
-
-                next();
-            } catch (error) {
-                console.error('Error checking department match:', error);
-                res.status(500).json("Internal server error!");
-            }
-        };
-    },
-    verifyDepartmentForManageApplication: () => {
-        return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-            try {
-                if (isAdministrator(req)) {
-                    return next();
-                }
-                const userId = req.user?.personnel_id;
-                const applicationId = req.body.ids
-                    ? req.body.ids
-                    : req.query.ids
-                        ? (req.query.ids as string).split(",")
-                        : req.params.id
-                            ? [req.params.id]
-                            : [];
-                
-                if (!userId || applicationId.length === 0) {
-                    res.status(400).json("Missing user IDs for department verification!");
-                    return;
-                }
-
-                const { isMatched, message } = await departmentService.checkDepartmentMatchWithApplication(userId, applicationId);
-
-                if (!isMatched) {
-                    res.status(403).json(message);
-                    return;
-                }
-
-                next();
-            } catch (error) {
-                console.error('Error checking department match:', error);
-                res.status(500).json("Internal server error!");
-            }
-        };
-    },
-    verifyDepartmentForBulk: () => {
-        return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-            try {
-                if (isAdministrator(req)) {
-                    return next();
-                }
-                const userId1 = req.user?.personnel_id;
-                const personnelIds: string[] = req.body.personnelIds;
-
-                if (!userId1 || !personnelIds || personnelIds.length === 0) {
-                    res.status(400).json("Missing user IDs for department verification!");
-                    return;
-                }
-
-                const userId2 = personnelIds[0];
-
-                const isSameDepartment = await departmentService.checkDepartmentMatch(userId1, userId2);
-
-                if (!isSameDepartment) {
-                    res.status(403).json(`User ${userId2} does not belong to the same department!`);
-                    return;
-                }
-
-                next();
-            } catch (error) {
-                console.error('Error checking department match:', error);
-                res.status(500).json("Internal server error!");
-                return;
-            }
-        };
-    },
-    verifyDepartmentForPost: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-        try {
-
-            if (isAdministrator(req)) {
-                return next();
-            }
-
-
-            const userId = req.user?.personnel_id;
-            const targetDepartment = req.body.status?.department_name;
-
-
-            if (!userId) {
-                res.status(400).json("Missing user ID in JWT!");
-                return;
-            }
-            if (!targetDepartment) {
-                res.status(400).json("Missing target department in request body!");
-                return;
-            }
-
-
-            const isSameDepartment = await departmentService.checkUserDepartment(userId, targetDepartment);
-
-            if (!isSameDepartment) {
-                res.status(403).json("You do not have permission to create an object in this department!");
-                return;
-            }
-
-            next();
-        } catch (error) {
-            console.error('Error verifying department for POST:', error);
-            res.status(500).json("Internal server error!");
-        }
-    }
-};
-
-
-
-export default authGuard;

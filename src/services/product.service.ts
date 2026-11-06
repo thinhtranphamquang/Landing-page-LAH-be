@@ -12,6 +12,7 @@ export default {
         "product.title",
         "product.type",
         "product.price",
+        "product.delivery_type",
         "product.status",
         "product.ships_on",
         "product.image_url",
@@ -31,7 +32,6 @@ export default {
     }
 
     const products = await query;
-    if (products.length === 0) return null;
     return products;
   },
 
@@ -45,6 +45,7 @@ export default {
         "product.title",
         "product.type",
         "product.price",
+        "product.delivery_type",
         "product.status",
         "product.ships_on",
         "product.image_url",
@@ -78,13 +79,14 @@ export default {
   },
 
   updateProduct: async (id: string, data: Partial<Product>) => {
-    const updated = await db("product")
-      .where("product_id", id)
-      .update({ ...data, updated_at: db.fn.now() })
-      .returning("*");
-
-    if (updated.length === 0) return null;
-    return updated[0];
+    return db.transaction(async (trx) => {
+      const updated = await trx("product").where("product_id", id)
+        .update({ ...data, updated_at: trx.fn.now() }).returning("product_id");
+      if (!updated.length) return null;
+      return trx("product").join("category", "product.category_id", "category.category_id")
+        .select("product.*", "category.label as category_label")
+        .where("product.product_id", id).first();
+    });
   },
 
   deleteProduct: async (id: string) => {

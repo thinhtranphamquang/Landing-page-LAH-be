@@ -7,6 +7,7 @@ const createProductSchema = {
       type: "string",
       description: "Slug ID, e.g. pre-prema-vinyl",
       pattern: "^[a-z0-9-]+$",
+      maxLength: 100,
     },
     category_id: {
       type: "string",
@@ -23,10 +24,12 @@ const createProductSchema = {
       minLength: 1,
       description: "Product type, e.g. VINYL, CD, APPAREL",
     },
+    delivery_type: { enum: ["DIGITAL", "PHYSICAL"] },
     price: {
-      type: "number",
+      type: "integer",
       minimum: 0,
-      description: "Product price",
+      maximum: 99999999,
+      description: "Product price in whole VND",
     },
     status: {
       type: "string",
@@ -65,6 +68,7 @@ const createProductSchema = {
     "title",
     "type",
     "price",
+    "delivery_type",
     "ships_on",
     "image_url",
     "availability_note",
@@ -76,6 +80,7 @@ const createProductSchema = {
 
 const updateProductSchema = {
   type: "object",
+  minProperties: 1,
   properties: {
     category_id: {
       type: "string",
@@ -83,7 +88,8 @@ const updateProductSchema = {
     },
     title: { type: "string", minLength: 1 },
     type: { type: "string", minLength: 1 },
-    price: { type: "number", minimum: 0 },
+    price: { type: "integer", minimum: 0, maximum: 99999999 },
+    delivery_type: { enum: ["DIGITAL", "PHYSICAL"] },
     status: {
       type: "string",
       enum: ["AVAILABLE", "PRE_ORDER", "SOLD_OUT"],

@@ -1,26 +1,29 @@
-import knex, { Knex } from "knex";
-import dotenv from "dotenv";
+import knex from "knex";
+import "dotenv/config";
+import { readFileSync } from "node:fs";
 
-dotenv.config();
+const connection = process.env.DATABASE_URL
+  ? { connectionString: process.env.DATABASE_URL }
+  : {
+      host: process.env.HOST ?? "127.0.0.1",
+      user: process.env.USER,
+      password: process.env.PASSWORD,
+      database: process.env.DATABASE,
+      port: Number(process.env.DB_PORT ?? 5432),
+    };
 
-const { HOST, USER, PASSWORD, DATABASE, DB_PORT } = process.env;
-
-const connectionConfig = {
-  host: HOST,
-  user: USER,
-  password: PASSWORD,
-  database: DATABASE,
-  port: Number(DB_PORT),
-};
-
-const config: { [key: string]: Knex.Config } = {
-  development: {
-    client: "pg",
-    connection: connectionConfig,
-    pool: { min: 0, max: 10 },
+export default knex({
+  client: "pg",
+  connection: {
+    ...connection,
+    connectionTimeoutMillis: 5000,
+    ...(process.env.DB_SSL === "true" ? {
+      ssl: {
+        rejectUnauthorized: true,
+        ...(process.env.DB_SSL_CA_FILE ? { ca: readFileSync(process.env.DB_SSL_CA_FILE, "utf8") } : {}),
+      },
+    } : {}),
   },
-};
-
-const db = knex(config["development"]);
-
-export default db;
+  pool: { min: 0, max: 10 },
+  acquireConnectionTimeout: 6000,
+});

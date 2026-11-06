@@ -1,0 +1,89 @@
+{
+  "at": "2026-11-06T10:27:06.061Z",
+  "migration": "20261106101724_newsletter_email.sql",
+  "sha256": "befd721807a633db371a97aff44c637f59792f3c9610e89bb7dd3ffe6c89b775",
+  "before": {
+    "counts": {
+      "categories": "2",
+      "products": "0",
+      "subscribers": "0"
+    },
+    "queue": {
+      "name": null
+    },
+    "columns": [
+      "id",
+      "email",
+      "first_name",
+      "last_name",
+      "country",
+      "status",
+      "consent_version",
+      "created_at"
+    ],
+    "policies": []
+  },
+  "after": {
+    "counts": {
+      "categories": "2",
+      "products": "0",
+      "subscribers": "0"
+    },
+    "queue": {
+      "name": "newsletter_email"
+    },
+    "columns": [
+      "id",
+      "email",
+      "first_name",
+      "last_name",
+      "country",
+      "status",
+      "consent_version",
+      "created_at",
+      "confirmation_id",
+      "confirmation_expires_at",
+      "confirmation_requested_at",
+      "confirmed_at",
+      "unsubscribed_at"
+    ],
+    "policies": []
+  },
+  "grants": [
+    {
+      "role": "anon",
+      "table": "newsletter_subscriber",
+      "table_access": false,
+      "column_access": false
+    },
+    {
+      "role": "anon",
+      "table": "newsletter_email",
+      "table_access": false,
+      "column_access": false
+    },
+    {
+      "role": "authenticated",
+      "table": "newsletter_subscriber",
+      "table_access": false,
+      "column_access": false
+    },
+    {
+      "role": "authenticated",
+      "table": "newsletter_email",
+      "table_access": false,
+      "column_access": false
+    }
+  ],
+  "rls": [
+    {
+      "relname": "newsletter_subscriber",
+      "relrowsecurity": true
+    },
+    {
+      "relname": "newsletter_email",
+      "relrowsecurity": true
+    }
+  ],
+  "committed": true
+}
