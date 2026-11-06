@@ -2,6 +2,13 @@
 
 Ghi nhận theo ngày Asia/Bangkok (UTC+7). Bằng chứng mới không thay thế lịch sử kiểm thử cũ.
 
+## 2026-11-06 — Khôi phục lockfile sau merge release
+
+- Kiểm tra sau PR #7 phát hiện `package-lock.json` trên main/release không parse được JSON (dòng 2016), kèm metadata dependency bị trộn giữa các package.
+- Khôi phục nguyên lockfile từ commit đã kiểm chứng `4f55274`; dependencies/devDependencies khớp package.json hiện tại, giữ `@vercel/queue` 0.11.0.
+- `npm ci --dry-run --ignore-scripts --no-audit --no-fund` và `npm run build` đạt. Không nâng phiên bản, sửa runtime hoặc ghi dữ liệu Production.
+- FE/BE release và Admin main đã có deployment READY; các domain đúng deployment sau merge, API /ready/CMS và deep links đều 200.
+
 ## 2026-11-06 — Sửa Vercel production và worker newsletter
 
 - Production kết nối Supabase transaction pooler bằng TLS có xác minh CA; pool tối đa 3 connection/function.
