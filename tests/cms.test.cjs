@@ -67,7 +67,7 @@ test('CMS Admin -> PostgreSQL -> Public, publication, media privacy and RLS', {s
       const data=await response.json();if(!response.ok)throw {response:{status:response.status,data}};return {data};
     }]))});
     const admin=createAdminApi(adapter('admin')), pub=createContentApi(adapter());
-    const fixtures={news:{source:'Official',url:'https://example.com/article',summary:'First paragraph\nSecond paragraph'},music:{releaseType:'ALBUM',platform:'YouTube',imageUrl:'https://example.com/cover.png',streamUrl:'https://youtu.be/dQw4w9WgXcQ',shopUrl:'/store'},video:{label:'NEW VIDEO',videoUrl:'https://youtu.be/dQw4w9WgXcQ',imageUrl:'https://example.com/cover.png',teaserUrl:''}};
+    const fixtures={news:{source:'Official',url:'https://example.com/article',summary:'First paragraph\nSecond paragraph'},music:{releaseType:'ALBUM',platform:'Spotify',imageUrl:'https://example.com/cover.png',streamUrl:'https://open.spotify.com/track/123',youtubeUrl:'https://youtu.be/dQw4w9WgXcQ',shopUrl:'/store'},video:{label:'NEW VIDEO',videoUrl:'https://youtu.be/dQw4w9WgXcQ',imageUrl:'https://example.com/cover.png',teaserUrl:''}};
     for(const kind of ['news','music','video']) {
       const endpoint=kind==='video'?'videos':kind;
       const draft={title:'QA '+kind,date:'2026.11.06',status:'Draft',...fixtures[kind]};
@@ -86,6 +86,18 @@ test('CMS Admin -> PostgreSQL -> Public, publication, media privacy and RLS', {s
       assert.equal((await request('PATCH',`/admin/${endpoint}/${id}`,'admin',{url:'javascript:alert(1)'})).status,400);
     }
     const feed=await pub.getNewsCarousel();assert.equal(feed.source,'api');assert.equal(feed.items.length,3);assert.deepEqual(new Set(feed.items.map(i=>i.type)),new Set(['NEWS','MUSIC','VIDEO']));
+    const music=(await admin.fetchAdminItems('music',[])).items[0];
+    const video=(await admin.fetchAdminItems('video',[])).items[0];
+    assert.equal(feed.items.find(i=>i.type==='MUSIC').viewMoreUrl,fixtures.music.youtubeUrl);
+    assert.equal(feed.items.find(i=>i.type==='MUSIC').streamUrl,fixtures.music.streamUrl);
+    for(const youtubeUrl of ['https://example.com/watch?v=dQw4w9WgXcQ','https://youtube.com/','ftp://youtube.com/watch?v=dQw4w9WgXcQ']) assert.equal((await request('PATCH',`/admin/music/${music.id}`,'admin',{youtubeUrl})).status,400);
+    assert.equal((await request('PATCH',`/admin/videos/${video.id}`,'admin',{teaserUrl:'https://youtu.be/dQw4w9WgXcQ'})).status,400);
+    assert.equal((await request('PATCH',`/admin/videos/${video.id}`,'admin',{teaserUrl:'https://example.com/clip.webm?signature=fixture'})).status,200);
+    assert.equal((await pub.getFeaturedVideo()).video.teaserUrl,'https://example.com/clip.webm?signature=fixture');
+    assert.equal((await admin.updateAdminItem('music',music.id,{...music,title:'Edited music'})).source,'api');
+    assert.equal((await pub.getMusic()).items[0].youtubeUrl,fixtures.music.youtubeUrl);
+    assert.equal((await admin.updateAdminItem('music',music.id,{...music,youtubeUrl:''})).source,'api');
+    assert.equal((await pub.getNewsCarousel()).items.find(i=>i.type==='MUSIC').viewMoreUrl,'');
     const upload=await fetch(base+'/api/admin/media',{method:'POST',headers:{Authorization:'Bearer admin','Content-Type':'image/png'},body:image});assert.equal(upload.status,201);
     const {imageUrl}=await upload.json();
     assert.equal((await fetch(base+imageUrl)).status,404);

@@ -2,6 +2,14 @@
 
 Ghi nhận theo ngày Asia/Bangkok (UTC+7). Bằng chứng mới không thay thế lịch sử kiểm thử cũ.
 
+## 2026-11-07 — Contract link âm nhạc và preview video
+
+- Music nhận `youtubeUrl` tùy chọn, lưu trong JSONB CMS, độc lập `streamUrl`/`shopUrl`; hỗ trợ xóa giá trị và bản ghi cũ chưa có trường này.
+- Chuẩn hóa kiểm tra URL video YouTube cụ thể cho Music/Video; teaser tùy chọn chỉ nhận URL file MP4/WebM, cho phép query string. Không coi URL trang YouTube là clip trực tiếp.
+- Giữ requireAdmin, Draft/Published và policy media; không migration hoặc chỉnh dữ liệu Production.
+- `npm run test:db` build + 56/56 PASS với PostgreSQL local, gồm lưu/đọc/sửa/xóa link, URL sai và teaser. Browser QA dùng DB local/Auth fixture; không gửi email hoặc chạy worker Production.
+- Release backend trước Admin mới để whitelist nhận `youtubeUrl`; FE thiếu trường sẽ ẩn View More. Bản sửa được chuẩn bị cho PR theo yêu cầu commit/push ngày 07/11; chưa merge/deploy Production.
+
 ## 2026-11-06 — Khôi phục lockfile sau merge release
 
 - Kiểm tra sau PR #7 phát hiện `package-lock.json` trên main/release không parse được JSON (dòng 2016), kèm metadata dependency bị trộn giữa các package.
