@@ -124,6 +124,17 @@ This section supersedes the older baseline's pending CMS/newsletter/currency not
   and verifies the current Supabase admin for every request. New entries default
   to Draft; changing back to Draft hides content on the next read. No scheduling,
   revision history or optimistic edit versioning yet.
+- CMS media contract (07 Nov): Music `streamUrl` is the listening destination;
+  optional `youtubeUrl` is a separate YouTube MV for View More and `shopUrl` is
+  optional. The new field lives in existing JSONB; no migration is required.
+  Music `youtubeUrl` and Video `videoUrl` must identify a YouTube video (watch,
+  youtu.be, embed, Shorts or live). Optional Video `teaserUrl` accepts direct
+  `.mp4`/`.webm` paths/HTTP(S) URLs with optional query parameters. Empty teaser
+  uses the YouTube preview in the public FE. Validation does not prove the remote
+  video is available or permits embedding. Release this API before the new Admin
+  build because the old whitelist rejects `youtubeUrl`; do not infer or rewrite
+  listening/MV links in existing records. Local build + 56/56 integration tests
+  pass; no production data writes or deployment in this change.
 - Images: POST `/api/admin/media` takes raw PNG/JPEG/WebP up to 5 MiB, verifies
   MIME/signature and admin, uploads a UUID object into private `lah-cms` Storage.
   Public `/api/media/:name` requires a Published CMS reference. Admin preview uses

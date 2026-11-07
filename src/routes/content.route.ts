@@ -4,6 +4,7 @@ import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import db from "../utils/db.util";
 import { requireAdmin } from "../middlewares/authGuard.mdw";
+import { getYouTubeId, isDirectVideoUrl } from "../utils/contentMedia.util";
 
 export type ContentKind = "news" | "music" | "video";
 const text = (maxLength = 2000) => ({ type: "string", maxLength });
@@ -17,7 +18,7 @@ const common = {
 };
 const fields = {
   news: { source: text(200), url: link, summary: text(10000) },
-  music: { releaseType: { enum: ["ALBUM", "SINGLE & EP", "COMPILATION", "MOVIE", "OTHER"] }, platform: text(200), streamUrl: link, shopUrl: link },
+  music: { releaseType: { enum: ["ALBUM", "SINGLE & EP", "COMPILATION", "MOVIE", "OTHER"] }, platform: text(200), streamUrl: link, shopUrl: link, youtubeUrl: link },
   video: { label: { enum: ["NEW VIDEO", "FEATURED", "ARCHIVE"] }, videoUrl: link, teaserUrl: link },
 };
 const ajv = new Ajv({ allErrors: true });
@@ -75,13 +76,9 @@ export function contentRouter(kind: ContentKind, admin = false) {
             (kind === "music" && (!data.imageUrl || !data.streamUrl)) ||
             (kind === "video" && !data.videoUrl)
           )) throw { validation: true };
-          if (kind === "video" && data.videoUrl) {
-            let url: URL;
-            try { url = new URL(data.videoUrl); } catch { throw { validation: true }; }
-            const youtube = ["youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"].includes(url.hostname);
-            const id = url.hostname === "youtu.be" ? url.pathname.slice(1) : url.searchParams.get("v") || (/^\/(embed|shorts)\//.test(url.pathname) ? url.pathname.split("/")[2] : "");
-            if (!youtube || !/^[\w-]{11}$/.test(id || "")) throw { validation: true };
-          }
+          const youtubeUrl = kind === "music" ? data.youtubeUrl : kind === "video" ? data.videoUrl : "";
+          if (youtubeUrl && !getYouTubeId(youtubeUrl)) throw { validation: true };
+          if (kind === "video" && data.teaserUrl && !isDirectVideoUrl(data.teaserUrl)) throw { validation: true };
           const id = old?.id || data.id || randomUUID();
           const status = data.status || "Draft";
           delete data.id; delete data.status;
