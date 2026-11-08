@@ -1,0 +1,83 @@
+# LAH — Bàn giao hiện trạng liên repo
+
+Cập nhật **08/11/2026**, Asia/Bangkok (UTC+7). Đây là snapshot đã đối chiếu source/Git và bằng chứng triển khai ghi dưới đây; không phải trạng thái cloud trực tiếp. Đọc cùng `../AGENTS.md`, `../PROJECT_CONTEXT.md` và `NEW_DEVICE_SETUP.md`.
+
+File này và `NEW_DEVICE_SETUP.md` có bản giống nhau trong cả ba repo để clone một repo vẫn có context chung. Khi thay đổi contract/trạng thái chung, cập nhật ba bản trong cùng đợt bàn giao và ghi rõ phần chưa xác minh. Tài liệu repo chỉ phụ thuộc file đã track; không yêu cầu lịch sử chat hoặc file trên máy cũ.
+
+## 1. Phạm vi và quyết định đã chốt
+
+- Mục tiêu hoàn tất trước **02/12/2026**; go-live đề xuất 30/11, dự phòng 01/12. Đây là mục tiêu, chưa phải nghiệm thu.
+- Ba repo độc lập dưới owner GitHub `thinhtranphamquang`: `Landing-page-LAH-fe` (public), `Landing-page-LAH-admin` (quản trị), `Landing-page-LAH-be` (API/DB). Không stage repo con từ thư mục cha.
+- Cả ba chạy trên Vercel. FE: `www.leeanhhuy.com` (apex chuyển hướng), Admin: `admin.leeanhhuy.com`, API: `api.leeanhhuy.com`. Production Branch **FE/BE: release; Admin: main**. Merge FE/BE vào main chỉ tạo Preview.
+- FE/Admin React/Vite, CSS thủ công, Raleway và lime/off-white/ink. Không chuyển framework, thêm UI library hoặc mở lại public TOUR/GALLERY/PROFILE nếu người dùng chưa yêu cầu. Admin đã được duyệt, giữ thiết kế hiện tại.
+- Bán digital + physical, giá nguyên VND; MoMo được chọn; digital dự kiến PDF qua email, có thể kèm YouTube; physical chỉ Việt Nam, phí ship chưa chốt. Không suy ra thanh toán đã hoạt động.
+- Supabase PostgreSQL/Auth/Storage, project `lfnaagqmelgibnghkhjr`, Sydney. Resend gửi xác nhận newsletter, domain `mail.leeanhhuy.com` đã Verified. Không cần hỏi lại lựa chọn provider.
+
+## 2. Git và deployment đã kiểm chứng
+
+Fetch ngày 08/11 xác nhận các PR tính năng đã merge:
+
+| Repo | Source tính năng | main | Production branch | Bằng chứng |
+| --- | --- | --- | --- | --- |
+| FE | `7a0c5ae` | `2bb6080` (PR15) | `release:4510440` (PR16) | Vercel READY và alias đúng SHA đã kiểm tra trong lượt cấu hình video 08/11 |
+| Admin | `8b32d69` | `884c74f` (PR7) | `main` | Git đã xác nhận merge; chưa xác minh deployment của SHA này trong lượt tài liệu |
+| BE | `b5f2341` | `36b9c5a` (PR12) | `release:2c08223` (PR13) | Vercel READY, alias đúng SHA, `/ready` 200 trong lượt cấu hình video 08/11 |
+
+Đây là baseline trước PR tài liệu `codex/docs-device-handoff`, không dùng các SHA này để reset phiên mới. Luôn fetch, xem status/diff và đối chiếu commit mới. Không cần merge lại PR tính năng trên.
+
+Người dùng tự merge. Khi có thay đổi liên repo: backend/schema/storage trước, Admin sau, FE sau cùng. Dùng **Create a merge commit**, không squash/rebase; FE/BE cần main → release nếu muốn đưa thay đổi lên Production. Đợt bàn giao này chỉ tài liệu, không yêu cầu migration hay deploy thủ công.
+
+## 3. Hành vi hiện hành
+
+### Public landing và nội dung
+
+- Tên trang/tiêu đề lớn: **Lee Anh Huy**; site name metadata: **Lee Anh Huy OFFICIAL SITE**. Logo LAH giữ nguyên; Google quyết định thời điểm cập nhật kết quả tìm kiếm.
+- Hero chỉ hiện ảnh/logo/navigation; bỏ tên, OFFICIAL SITE và Explore khỏi phần nhìn thấy, giữ H1 hỗ trợ accessibility. Nav NEWS/MUSIC/VIDEO/NEWSLETTER/STORE.
+- Desktop snap 240 ms + release delay 80 ms khi section vừa viewport; mobile/nội dung dài cuộn tự nhiên, tôn trọng reduced motion.
+- NEWS hỗn hợp tối đa 10 slide, ảnh contain. MUSIC giới thiệu từng release; `streamUrl`, `youtubeUrl`, `shopUrl` độc lập, không suy ra MV từ link nghe.
+- Public CMS chỉ Published. Empty/loading/error là dữ liệu thật; không dựng sample hoặc đổi lỗi API thành danh sách rỗng thành công. Draft không public.
+
+### Video nền và Admin
+
+- Native MP4/WebM muted, loop `teaserStartSeconds` → `teaserEndSeconds`; không iframe YouTube nền, không nút Pause background. Play mở full YouTube riêng. View More/trang danh sách video chưa làm.
+- Admin upload tối đa 50 MiB; nguồn 1–1,800 giây; đoạn loop 1–60 giây. Nhập mốc hoặc lấy thời điểm đang xem, phát thử, lưu/reload. Thay file mặc định 0–15 giây hoặc hết file nếu ngắn hơn; bản ghi cũ thiếu cả hai mốc cũng dùng mặc định này. Chỉ đổi link YouTube không tự đổi file nền.
+- TUS upload trực tiếp tới private Storage bằng ticket backend, chunk 6 MiB, progress/cancel/retry. Backend kiểm tra người upload, size/MIME/header trước khi registry Ready. Duration do browser khai báo, chưa có server ffprobe.
+- Không cắt/nén/transcode file; chưa cleanup media hay resume sau reload. Upload không tự lưu/xuất bản bản ghi. Public signed read 60 giây, Admin preview 15 phút; unpublish chặn request mới, link đã cấp tồn tại đến hết hạn.
+- Thiếu/lỗi clip hoặc reduced motion dùng poster; offscreen/tab ẩn/modal dừng nền. Clip QA trên máy cũ không được đưa lên CMS Production.
+
+### Auth, CMS, newsletter và store
+
+- Admin đăng nhập Supabase thật, backend `/api/auth/me` kiểm tra `app_metadata.role=admin`. Không demo login/localStorage flag/user_metadata cấp quyền. Không có allowlist email hardcode.
+- NEWS/MUSIC/VIDEO CRUD qua protected API, Draft/Published; ảnh private `lah-cms`. Store CRUD server; newsletter danh sách server chỉ đọc. Home/Gallery/Profile còn local draft; Tour có mapping `/tour` nhưng backend chưa mount route, không coi là đã hoạt động.
+- 401/403 đóng quyền Admin. Recheck mạng/5xx giữ editor đã xác minh và báo lỗi; không cấp quyền cho phiên chưa xác minh. Backend vẫn guard từng request.
+- Newsletter Pending → email Resend → explicit POST confirm → Active; POST unsubscribe → Unsubscribed. GET không đổi consent. Vercel Queue xử lý outbox, Node standalone có worker riêng. Cloud gửi/xác nhận đã được kiểm chứng 06/11; không campaign, bounce/complaint flow hoặc tự reactivate Unsubscribed.
+- Store giá VND, `delivery_type` DIGITAL/PHYSICAL, AVAILABLE/PRE_ORDER/SOLD_OUT. Quote tính lại giá từ DB; physical/mixed có phí ship/total null. Checkout/MoMo/IPN trả 503 CHECKOUT_NOT_READY; chưa order/payment/fulfillment/PDF thật. Paid PDF phải có kho private riêng.
+
+## 4. Storage/migration đã áp dụng — không chạy lại theo tên timestamp
+
+Ngày 08/11 đã tạo **private `lah-cms-video`**, giới hạn **52,428,800 bytes**, MIME **video/mp4, video/webm**. Bucket ảnh `lah-cms` vẫn private, 5 MiB, PNG/JPEG/WebP.
+
+| File backend | Remote migration version / name |
+| --- | --- |
+| `20261107101642_cms_video_uploads.sql` | `20261108144604` / `cms_video_uploads` |
+| `20261107101708_cms_video_storage_policies.sql` | `20261108145441` / `cms_video_storage_policies` |
+
+Timestamp remote do MCP cấp khác filename local. Đối chiếu tên/nội dung/schema/history trước mọi thao tác; **không chạy lại chỉ vì version khác**. Những migration cũ có targeted runner riêng, ledger MCP không mô tả đầy đủ lịch sử; không dùng `supabase db push/reset` mù.
+
+Registry bật RLS, anon/authenticated không quyền table/column, Data API GET 401. Storage INSERT chỉ admin app_metadata, SELECT admin hoặc Published reference; không UPDATE/DELETE. Snapshot lúc cấu hình: CMS 3 records, Storage 6 objects, bucket video 0 files. Đây không phải số lượng hiện tại được bảo đảm.
+
+Bằng chứng đã track tại backend `docs/reports/LAH_VIDEO_STORAGE_SETUP_2026-11-08.json`; contract/runbook tại backend `docs/VIDEO_BACKGROUND_UPLOAD.md`. Chỉ tạo bucket bằng Storage Dashboard/API, không SQL ghi trực tiếp Storage metadata. Không đổi quyền rộng để chữa lỗi auth/upload.
+
+## 5. Bằng chứng kiểm thử và phần còn thiếu
+
+- Trước đóng gói tính năng: FE build + 39 tests; Admin build + 35 tests; BE build + 59/59 PostgreSQL integration tests. Browser 13/13 luồng chính + 5/5 upload edge. Các con số có phạm vi/ngày, không phải kết quả chạy lại ở phiên mới.
+- PostgreSQL QA thật local; Auth/Storage của video QA là fixture. Browser scripts/clip/log trong `output/playwright` bị ignore, không có trong clone. Các unit/integration tests đã track vẫn chạy được theo `NEW_DEVICE_SETUP.md`.
+- Cloud bucket/policy/ACL và FE/BE deployment đã kiểm tra riêng; **chưa nghiệm thu upload/save/reload/publish/loop/full Play/unpublish bằng video thật trên Production**. Cần xác minh Admin READY đúng commit trước bước này, dùng nội dung được người dùng cho phép.
+- Admin còn advisory bundle >500 kB; chưa kiểm tra video trên thiết bị iOS/Android thật. HTTP `/health` hoặc `/ready` không chứng minh schema/nghiệp vụ/thanh toán đầy đủ.
+- Các việc tiếp theo phải theo yêu cầu người dùng: nghiệm thu video, dữ liệu CMS thật, nghiệp vụ payment/order/fulfillment và phí ship. Đây không phải lệnh triển khai tự động toàn bộ backlog.
+
+## 6. Nối tiếp phiên khác
+
+Mở `NEW_DEVICE_SETUP.md`. Không cần file root từ máy cũ để nắm trạng thái hiện hành. Nếu có `LAH_PROJECT_HANDOFF_2026-11-04.md` ở workspace cũ, đó là lịch sử bổ sung đến mục 45 và các cập nhật sau; các quyết định cũ “chưa commit/PR/chưa apply” đã được thay thế theo snapshot trên. Không phục hồi demo auth, fallback mẫu, YouTube background hoặc thanh toán mock theo tài liệu lịch sử.
+
+Cuối mỗi công việc đáng kể, ghi ngày, source SHA, thay đổi, kiểm chứng, giới hạn và bước còn lại vào docs đã track. Không lưu secret, signed URL, dữ liệu người dùng, PID hoặc đường dẫn tuyệt đối của máy cũ làm điều kiện khởi động.
