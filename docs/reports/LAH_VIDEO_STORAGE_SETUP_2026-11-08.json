@@ -1,0 +1,160 @@
+{
+  "date": "2026-11-08",
+  "timezone": "Asia/Bangkok",
+  "project": "lfnaagqmelgibnghkhjr",
+  "authorization": "User requested private lah-cms-video bucket and the two reviewed migrations.",
+  "bucketCreation": "Supabase Dashboard, private, 52428800 bytes, video/mp4 + video/webm",
+  "sourceBackendCommit": "b5f2341d92fa45846c5e959cb31b8c885955ce1d",
+  "appliedMigrations": [
+    {
+      "version": "20261108144604",
+      "name": "cms_video_uploads"
+    },
+    {
+      "version": "20261108145441",
+      "name": "cms_video_storage_policies"
+    }
+  ],
+  "sourceFiles": [
+    "src/database/migrations/20261107101642_cms_video_uploads.sql",
+    "src/database/migrations/20261107101708_cms_video_storage_policies.sql"
+  ],
+  "audit": {
+    "buckets": [
+      {
+        "id": "lah-cms",
+        "mime": [
+          "image/png",
+          "image/jpeg",
+          "image/webp"
+        ],
+        "size": 5242880,
+        "public": false
+      },
+      {
+        "id": "lah-cms-video",
+        "mime": [
+          "video/mp4",
+          "video/webm"
+        ],
+        "size": 52428800,
+        "public": false
+      }
+    ],
+    "registry": {
+      "rls": true,
+      "rows": 0,
+      "owner": "postgres"
+    },
+    "cms_count": 3,
+    "object_count": 6,
+    "video_objects": 0,
+    "storage_policies": [
+      {
+        "cmd": "SELECT",
+        "name": "lah_cms_image_read",
+        "check": null,
+        "roles": [
+          "anon",
+          "authenticated"
+        ],
+        "using": "((bucket_id = 'lah-cms'::text) AND ((((auth.jwt() -> 'app_metadata'::text) ->> 'role'::text) = 'admin'::text) OR (EXISTS ( SELECT 1\n   FROM cms_content c\n  WHERE ((c.status = 'Published'::text) AND ((c.data ->> 'imageUrl'::text) = ('/api/media/'::text || objects.name)))))))"
+      },
+      {
+        "cmd": "INSERT",
+        "name": "lah_cms_image_upload",
+        "check": "((bucket_id = 'lah-cms'::text) AND (((auth.jwt() -> 'app_metadata'::text) ->> 'role'::text) = 'admin'::text) AND (name ~ '^[a-f0-9-]{36}\\.(png|jpg|webp)$'::text))",
+        "roles": [
+          "authenticated"
+        ],
+        "using": null
+      },
+      {
+        "cmd": "SELECT",
+        "name": "lah_cms_video_read",
+        "check": null,
+        "roles": [
+          "anon",
+          "authenticated"
+        ],
+        "using": "((bucket_id = 'lah-cms-video'::text) AND ((((auth.jwt() -> 'app_metadata'::text) ->> 'role'::text) = 'admin'::text) OR (EXISTS ( SELECT 1\n   FROM cms_content c\n  WHERE ((c.kind = 'video'::text) AND (c.status = 'Published'::text) AND ((c.data ->> 'teaserUrl'::text) = ('/api/video-media/'::text || objects.name)))))))"
+      },
+      {
+        "cmd": "INSERT",
+        "name": "lah_cms_video_upload",
+        "check": "((bucket_id = 'lah-cms-video'::text) AND (((auth.jwt() -> 'app_metadata'::text) ->> 'role'::text) = 'admin'::text) AND (name ~ '^[a-f0-9-]{36}\\.(mp4|webm)$'::text))",
+        "roles": [
+          "authenticated"
+        ],
+        "using": null
+      }
+    ],
+    "registry_api_privileges": [
+      {
+        "role": "anon",
+        "table_access": false,
+        "column_access": false
+      },
+      {
+        "role": "authenticated",
+        "table_access": false,
+        "column_access": false
+      }
+    ]
+  },
+  "http": [
+    {
+      "check": "GET backend /ready",
+      "status": 200,
+      "database": "connected"
+    },
+    {
+      "check": "GET admin video-media without authentication",
+      "status": 401
+    },
+    {
+      "check": "GET cms_video_uploads Data API with publishable key",
+      "status": 401
+    }
+  ],
+  "deployments": [
+    {
+      "project": "landing-page-lah-be",
+      "id": "dpl_HDosPW4mgDQYgTdpXo21JwHK5Lzj",
+      "state": "READY",
+      "target": "production",
+      "commit": "2c08223b61cc3e2a4cf8e64e3bc0381ab75d93d0",
+      "branch": "release",
+      "aliases": [
+        "api.leeanhhuy.com",
+        "landing-page-lah-be.vercel.app",
+        "landing-page-lah-be-2709tbbs-projects.vercel.app",
+        "landing-page-lah-be-git-release-2709tbbs-projects.vercel.app"
+      ]
+    },
+    {
+      "project": "landing-page-lah-fe",
+      "id": "dpl_8sLvvfpBuq9e62adBDgWt8A4zi24",
+      "state": "READY",
+      "target": "production",
+      "commit": "451044000d16fcad5a1d63441a882dff0b046a1d",
+      "branch": "release",
+      "aliases": [
+        "www.leeanhhuy.com",
+        "landing-page-lah-fe.vercel.app",
+        "leeanhhuy.com",
+        "landing-page-lah-fe-2709tbbs-projects.vercel.app",
+        "landing-page-lah-fe-git-release-2709tbbs-projects.vercel.app"
+      ]
+    }
+  ],
+  "advisoryNotes": [
+    "cms_video_uploads intentionally has RLS enabled and no Data API policies; anon/authenticated table and column access are revoked.",
+    "Existing Auth leaked-password protection warning was observed; Auth configuration was not changed."
+  ],
+  "limitations": [
+    "No video file uploaded and no CMS record created/updated/published during setup.",
+    "Live end-to-end upload/playback acceptance remains after Admin deployment.",
+    "First migration response had transport failure; registry and migration history were checked before continuing, without reapplying it."
+  ]
+}

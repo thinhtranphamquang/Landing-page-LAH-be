@@ -1,21 +1,30 @@
-# LAH backend baseline
+# LAH backend
+
+Start with [AGENTS.md](AGENTS.md), [project context](PROJECT_CONTEXT.md),
+[current cross-repo handoff](docs/PROJECT_HANDOFF.md) and
+[new-device setup](docs/NEW_DEVICE_SETUP.md). Dated baseline/test notes below are
+historical evidence; the handoff distinguishes current Git, deployment and acceptance.
 
 Node.js + Express + Knex/PostgreSQL. Install with `npm ci`, compile with
 `npm run build`, start with `npm start`. TypeScript refuses to emit on errors.
 The unmounted personnel/account/email scaffold is archived under `legacy/`.
 
-Pending release (08 Nov): Admin background video uploads and loop selection.
+08 Nov: video upload feature merged, private bucket and both migrations applied;
+backend Production verified READY. Live video upload acceptance is still pending.
 See [setup, API flow, limits and verification](docs/VIDEO_BACKGROUND_UPLOAD.md).
-The private video bucket and two new migrations have not been applied to cloud.
 
 ## Local test database
 
 1. Start Docker Desktop.
 2. `npm run db:test:up`
 3. `npm run db:test:setup` (repeatable, fixed localhost test DB; categories only)
-4. Copy `.env.example` to `.env` and fill the Supabase publishable key.
+4. For manual local server use, copy `.env.example` to `.env` only if absent;
+   verify it targets the local DB. An existing `.env` may target Production.
+   Keep newsletter sending disabled unless an email test was requested.
 5. `npm test` for HTTP authorization tests; `npm run test:db` also tests real PostgreSQL CRUD.
-6. `npm start` (port 3001); GET `/health` checks HTTP, GET `/ready` checks DB connectivity.
+6. For manual UI QA after build/config review, `npm start` (port 3001).
+   GET `/health` checks HTTP, GET `/ready` checks DB connectivity. Supabase Auth/Storage
+   are not provided by the PostgreSQL container; see the new-device media caveat.
 7. `npm run db:test:down` stops/removes only this test Compose project.
 
 The test DB binds only 127.0.0.1:55432, uses disposable tmpfs storage, and loses
@@ -88,8 +97,9 @@ References:
 - https://supabase.com/docs/guides/auth/users
 - https://supabase.com/docs/guides/database/postgres/row-level-security
 
-Payment, checkout, newsletter, email delivery and production readiness are outside
-this baseline. Existing MoMo sandbox/IPN code is not a completed payment flow.
+The original baseline did not cover newsletter/email; their current server and
+Production behavior is documented below and in the handoff. Payment/order/PDF
+fulfillment remain incomplete; legacy MoMo sandbox code is not a completed flow.
 
 
 ## Store API contract
@@ -134,11 +144,10 @@ This section supersedes the older baseline's pending CMS/newsletter/currency not
   Music `youtubeUrl` and Video `videoUrl` must identify a YouTube video (watch,
   youtu.be, embed, Shorts or live). Optional Video `teaserUrl` accepts direct
   `.mp4`/`.webm` paths/HTTP(S) URLs with optional query parameters. Empty teaser
-  uses the YouTube preview in the public FE. Validation does not prove the remote
-  video is available or permits embedding. Release this API before the new Admin
-  build because the old whitelist rejects `youtubeUrl`; do not infer or rewrite
-  listening/MV links in existing records. Local build + 56/56 integration tests
-  pass; no production data writes or deployment in this change.
+  uses a poster with full-video Play in the public FE, never a YouTube background.
+  Managed uploads and `teaserStartSeconds`/`teaserEndSeconds` are described in the
+  video runbook. Validation does not prove remote video availability/embedding.
+  Keep listening/MV links independent; these changes have already merged.
 - Images: POST `/api/admin/media` takes raw PNG/JPEG/WebP up to 5 MiB, verifies
   MIME/signature and admin, uploads a UUID object into private `lah-cms` Storage.
   Public `/api/media/:name` requires a Published CMS reference. Admin preview uses
@@ -192,9 +201,9 @@ Keep sibling FE/Admin repos alongside this repo for cross-repo contract tests.
 
 User decisions: MoMo selected but no merchant/keys; VND; physical delivery within
 Vietnam, shipping fee undecided; primarily digital PDF by email, optionally a
-YouTube link. Resend confirmation is now integrated with verified `mail.leeanhhuy.com`;
-local links use this machine, not a deployed website. Deployment domain/hosting undecided.
-Prepare merchant sandbox access and sender domain, then implement durable orders,
+YouTube link. Resend confirmation is integrated with verified `mail.leeanhhuy.com`;
+Production uses Vercel and `https://www.leeanhhuy.com`. Local links still use their
+configured local origin. Prepare merchant sandbox access, then implement durable orders,
 server price snapshots, payment attempts/idempotency, signed IPN matched to stored
 partner/order/amount, delivery outbox/retry and private PDF access. Never fulfill
 from browser redirects or unsigned callbacks. Receiving mail in Gmail does not
@@ -282,10 +291,10 @@ Anonymous Data API GET on the email queue returned 401. The real confirmed conta
 is retained; isolated browser QA contact data is removed with the disposable DB.
 
 Scope is subscription confirmation/unsubscribe, not composing or broadcasting
-newsletters. Before public rollout configure HTTPS origins/routing, a supervised
-always-running worker, reviewed proxy/shared abuse limits, operational monitoring,
-bounce/complaint handling and a campaign workflow that sends only to Active users
-and honors suppression/unsubscribe. No campaign emails or PDF delivery are enabled.
+newsletters. Production HTTPS/routing and Vercel Queue are configured; an always-running
+Node worker applies only to standalone hosting. Shared abuse limits, operational
+monitoring, bounce/complaint handling and a campaign workflow remain separate work.
+Campaigns must honor Active/suppression/unsubscribe. No campaign or PDF delivery is enabled.
 
 References:
 - https://resend.com/docs/api-reference/emails/send-email

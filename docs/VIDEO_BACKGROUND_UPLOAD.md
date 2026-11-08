@@ -1,9 +1,28 @@
 # Admin video upload and loop selection — 07 November 2026
 
-Status as of 08 November 2026: local implementation and testing complete; the user
-has authorized commits, pushes and PRs for review. No cloud bucket, migration,
-deployment or CMS content has been changed. Merge alone does not create the bucket
-or apply SQL migrations; complete the preparation below before enabling Admin uploads.
+Status as of 08 November 2026: the private bucket and both reviewed migrations
+have been applied to the LAH Supabase project. Backend and FE releases were verified
+READY; Admin PR7 has merged, but its deployment and live video upload acceptance
+have not been verified in this documentation task. See the
+[current handoff](PROJECT_HANDOFF.md) and [cloud audit](reports/LAH_VIDEO_STORAGE_SETUP_2026-11-08.json).
+Do not repeat setup merely because remote migration timestamps differ from filenames.
+
+## Applied production setup — 08 November 2026
+
+- Project: `lfnaagqmelgibnghkhjr`, Sydney. Bucket `lah-cms-video`: private,
+  52,428,800 bytes, `video/mp4` and `video/webm`. Image bucket unchanged.
+- `20261107101642_cms_video_uploads.sql` was recorded remotely as
+  `20261108144604 / cms_video_uploads`.
+- `20261107101708_cms_video_storage_policies.sql` was recorded remotely as
+  `20261108145441 / cms_video_storage_policies`.
+- MCP assigned application-time versions. Compare migration names, SQL and schema
+  before future actions. Earlier migrations also used targeted runners; MCP history
+  alone is not a complete inventory. No blind `db push`, reset or reapplication.
+- Registry RLS enabled, anon/authenticated table and column access revoked;
+  Data API read returned 401. Storage permits admin INSERT and admin/Published
+  SELECT only. No UPDATE/DELETE policies were added.
+- Setup did not upload files or modify CMS. Snapshot video bucket had zero files;
+  actual upload/preview/save/publish/playback/unpublish remains an acceptance step.
 
 ## Data flow
 
@@ -49,7 +68,11 @@ compatibility guarantee. MP4/H.264 is the recommended upload format.
 - Reduced motion, offscreen sections, hidden tabs and open modals stop the public
   background; missing, unsupported or failed video retains the poster.
 
-## Preparation for a later approved release
+## Runbook for a new environment or a verified missing setup
+
+The existing LAH Production project already completed steps 1–5 for Storage/backend.
+This checklist is not authorization to repeat writes there. Verify state first;
+only apply missing setup in an environment the user has authorized.
 
 Do not apply the Storage policy migration to ordinary PostgreSQL: it requires
 Supabase's `storage` and `auth` schemas. Do not use `supabase db push` blindly; this
