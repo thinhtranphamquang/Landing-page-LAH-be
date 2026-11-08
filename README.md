@@ -4,6 +4,10 @@ Node.js + Express + Knex/PostgreSQL. Install with `npm ci`, compile with
 `npm run build`, start with `npm start`. TypeScript refuses to emit on errors.
 The unmounted personnel/account/email scaffold is archived under `legacy/`.
 
+Pending release (08 Nov): Admin background video uploads and loop selection.
+See [setup, API flow, limits and verification](docs/VIDEO_BACKGROUND_UPLOAD.md).
+The private video bucket and two new migrations have not been applied to cloud.
+
 ## Local test database
 
 1. Start Docker Desktop.

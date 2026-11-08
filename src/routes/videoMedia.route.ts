@@ -1,0 +1,96 @@
+import { Router } from "express";
+import axios from "axios";
+import { randomUUID } from "node:crypto";
+import { requireAdmin } from "../middlewares/authGuard.mdw";
+import db from "../utils/db.util";
+
+export const VIDEO_BUCKET = "lah-cms-video";
+export const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+export const videoNamePattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.(mp4|webm)$/;
+const mimeExtensions: Record<string, string> = { "video/mp4": "mp4", "video/webm": "webm" };
+function storage(token?: string) {
+  const url = process.env.SUPABASE_URL?.replace(/\/$/, "");
+  const key = process.env.SUPABASE_PUBLISHABLE_KEY;
+  if (!url || !key) throw new Error("Storage unavailable");
+  return { base: `${url}/storage/v1`, headers: { apikey: key, ...(token ? { Authorization: token } : {}) } };
+}
+function storageUrl(base: string, path: string) {
+  if (!path?.startsWith("/object/")) throw new Error("Invalid storage response");
+  return base + path;
+}
+export function videoSignature(data: Buffer, mime: string) {
+  if (mime === "video/mp4") return data.length >= 12 && data.toString("ascii", 4, 8) === "ftyp";
+  return mime === "video/webm" && data.length >= 4 && data.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]));
+}
+async function signedRead(name: string, seconds: number, token?: string) {
+  const config = storage(token);
+  const { data } = await axios.post(`${config.base}/object/sign/${VIDEO_BUCKET}/${name}`, { expiresIn: seconds },
+    { headers: config.headers, timeout: 10000, maxRedirects: 0 });
+  return storageUrl(config.base, data.signedURL);
+}
+export const adminVideoMediaRouter = Router();
+adminVideoMediaRouter.use(requireAdmin);
+adminVideoMediaRouter.use((_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); });
+adminVideoMediaRouter.post("/uploads", async (req, res) => {
+  const { size, contentType, duration } = req.body || {};
+  if (!req.body || Object.keys(req.body).some(k => !["size", "contentType", "duration"].includes(k)) ||
+    !Number.isSafeInteger(size) || size <= 0 || size > MAX_VIDEO_BYTES || !["video/mp4", "video/webm"].includes(contentType) ||
+    typeof duration !== "number" || !Number.isFinite(duration) || duration < 1 || duration > 1800) {
+    res.status(400).json({ message: "Choose an MP4/WebM up to 50 MB, between 1 second and 30 minutes." }); return;
+  }
+  try {
+    const name = `${randomUUID()}.${mimeExtensions[contentType]}`;
+    const config = storage(req.headers.authorization);
+    const { data } = await axios.post(`${config.base}/object/upload/sign/${VIDEO_BUCKET}/${name}`, {},
+      { headers: config.headers, timeout: 10000, maxRedirects: 0 });
+    const token = new URL(storageUrl(config.base, data.url)).searchParams.get("token");
+    if (!token) throw new Error("Upload not available");
+    await db("cms_video_uploads").insert({ name, size_bytes: size, mime_type: contentType, duration_seconds: duration, created_by: res.locals.adminUser.id });
+    const endpoint = new URL(`${config.base}/upload/resumable`);
+    if (/^[a-z0-9]+\.supabase\.co$/.test(endpoint.hostname)) endpoint.hostname = endpoint.hostname.replace(".supabase.co", ".storage.supabase.co");
+    res.status(201).json({ name, token, endpoint: endpoint.href, bucket: VIDEO_BUCKET, contentType, expiresIn: 7200 });
+  } catch { res.status(503).json({ message: "Video upload unavailable. Check the private video bucket and migrations." }); }
+});
+adminVideoMediaRouter.post("/uploads/:name/complete", async (req, res) => {
+  const name = req.params.name;
+  if (!videoNamePattern.test(name)) { res.status(400).end(); return; }
+  try {
+    const upload = await db("cms_video_uploads").where({ name, created_by: res.locals.adminUser.id }).first();
+    if (!upload) { res.status(404).json({ message: "Upload not found" }); return; }
+    if (upload.status !== "Ready") {
+      const config = storage(req.headers.authorization);
+      const { data: info } = await axios.get(`${config.base}/object/info/${VIDEO_BUCKET}/${name}`, { headers: config.headers, timeout: 10000, maxRedirects: 0 });
+      if (Number(info.metadata?.size) !== Number(upload.size_bytes) || info.metadata?.mimetype !== upload.mime_type) {
+        res.status(422).json({ message: "Uploaded file does not match its declared size or type." }); return;
+      }
+      const { data } = await axios.get(`${config.base}/object/authenticated/${VIDEO_BUCKET}/${name}`, {
+        headers: { ...config.headers, Range: "bytes=0-63" }, responseType: "arraybuffer", maxContentLength: 64, timeout: 10000, maxRedirects: 0,
+      });
+      if (!videoSignature(Buffer.from(data), upload.mime_type)) { res.status(422).json({ message: "Invalid video file." }); return; }
+      await db("cms_video_uploads").where({ name }).update({ status: "Ready" });
+    }
+    res.json({ teaserUrl: `/api/video-media/${name}`, duration: Number(upload.duration_seconds) });
+  } catch { res.status(503).json({ message: "Could not verify the uploaded video. Retry before saving." }); }
+});
+adminVideoMediaRouter.get("/:name", async (req, res) => {
+  if (!videoNamePattern.test(req.params.name)) { res.status(404).end(); return; }
+  try {
+    const row = await db("cms_video_uploads").where({ name: req.params.name, status: "Ready" }).first();
+    if (!row) { res.status(404).end(); return; }
+    res.json({ url: await signedRead(req.params.name, 900, req.headers.authorization), duration: Number(row.duration_seconds), expiresIn: 900 });
+  } catch { res.status(503).json({ message: "Video preview unavailable" }); }
+});
+export const publicVideoMediaRouter = Router();
+publicVideoMediaRouter.get("/:name", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  if (!videoNamePattern.test(req.params.name)) { res.status(404).end(); return; }
+  try {
+    const url = `/api/video-media/${req.params.name}`;
+    const published = await db("cms_content").where({ kind: "video", status: "Published" }).whereRaw("data->>'teaserUrl' = ?", [url]).first();
+    const ready = published && await db("cms_video_uploads").where({ name: req.params.name, status: "Ready" }).first();
+    if (!ready) { res.status(404).end(); return; }
+    // Stream/range requests go directly to Storage, never through Vercel's payload limit.
+    res.redirect(307, await signedRead(req.params.name, 60));
+  } catch { res.status(503).end(); }
+});

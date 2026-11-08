@@ -21,3 +21,11 @@ export function isDirectVideoUrl(value: string) {
       && !url.username && !url.password && /\.(mp4|webm)$/i.test(url.pathname);
   } catch { return false; }
 }
+
+export function validVideoLoop(data: { teaserUrl?: string; teaserStartSeconds?: number | null; teaserEndSeconds?: number | null }, duration = 1800) {
+  const start = data.teaserStartSeconds, end = data.teaserEndSeconds;
+  if (start == null && end == null) return true;
+  return Boolean(data.teaserUrl) && typeof start === "number" && typeof end === "number"
+    && Number.isFinite(start) && Number.isFinite(end) && start >= 0 && end <= duration
+    && end - start >= 1 && end - start <= 60;
+}
