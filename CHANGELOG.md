@@ -2,6 +2,19 @@
 
 Ghi nhận theo ngày Asia/Bangkok (UTC+7). Bằng chứng mới không thay thế lịch sử kiểm thử cũ.
 
+## 2026-11-08 — Chuẩn bị PR upload video nền
+
+- Người dùng đã duyệt thử local và yêu cầu commit/push/tạo PR. Nhánh `codex/video-background-upload` được chuẩn bị từ main hiện hành; chưa merge hoặc triển khai Production.
+- Bộ kiểm thử gần nhất: backend 59/59 với PostgreSQL local, browser 13/13 + 5/5 với Auth/Storage giả lập. Lượt đóng gói PR chỉ đổi tài liệu, không đổi runtime sau kiểm thử.
+- Trước khi triển khai Admin: tạo bucket private `lah-cms-video`, áp dụng hai migration mới và release backend. Merge Git không tự thực hiện cấu hình Storage/migration; hướng dẫn tại `docs/VIDEO_BACKGROUND_UPLOAD.md`.
+
+## Unreleased — 2026-11-07 — Upload video nền và chọn đoạn lặp
+
+- Thêm upload ticket TUS trực tiếp đến bucket private `lah-cms-video`, xác minh file trước khi cho CMS sử dụng; MP4/WebM tối đa 50 MiB. API quản trị giữ `requireAdmin`, registry có RLS và không mở Data API.
+- Lưu `teaserStartSeconds`/`teaserEndSeconds` trong JSONB, kiểm tra đoạn 1–60 giây và thời lượng đã khai báo. Public chỉ cấp link đọc ngắn hạn cho video Published; không truyền file lớn qua Vercel.
+- Hai migration mới chỉ được kiểm thử local. Chưa tạo bucket, áp dụng migration hoặc thay đổi dữ liệu cloud; chưa commit/PR/deploy theo yêu cầu người dùng.
+- Build + 59/59 kiểm thử PostgreSQL local đạt; browser luồng chính 13/13 và upload edge 5/5 đạt với Auth/Storage giả lập. Xem [hướng dẫn cấu hình và giới hạn](docs/VIDEO_BACKGROUND_UPLOAD.md).
+
 ## 2026-11-07 — Contract link âm nhạc và preview video
 
 - Music nhận `youtubeUrl` tùy chọn, lưu trong JSONB CMS, độc lập `streamUrl`/`shopUrl`; hỗ trợ xóa giá trị và bản ghi cũ chưa có trường này.

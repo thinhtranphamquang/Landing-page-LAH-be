@@ -4,7 +4,8 @@ import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import db from "../utils/db.util";
 import { requireAdmin } from "../middlewares/authGuard.mdw";
-import { getYouTubeId, isDirectVideoUrl } from "../utils/contentMedia.util";
+import { getYouTubeId, isDirectVideoUrl, validVideoLoop } from "../utils/contentMedia.util";
+import { videoNamePattern } from "./videoMedia.route";
 
 export type ContentKind = "news" | "music" | "video";
 const text = (maxLength = 2000) => ({ type: "string", maxLength });
@@ -19,7 +20,9 @@ const common = {
 const fields = {
   news: { source: text(200), url: link, summary: text(10000) },
   music: { releaseType: { enum: ["ALBUM", "SINGLE & EP", "COMPILATION", "MOVIE", "OTHER"] }, platform: text(200), streamUrl: link, shopUrl: link, youtubeUrl: link },
-  video: { label: { enum: ["NEW VIDEO", "FEATURED", "ARCHIVE"] }, videoUrl: link, teaserUrl: link },
+  video: { label: { enum: ["NEW VIDEO", "FEATURED", "ARCHIVE"] }, videoUrl: link, teaserUrl: link,
+    teaserStartSeconds: { type: ["number", "null"], minimum: 0, maximum: 1800 },
+    teaserEndSeconds: { type: ["number", "null"], minimum: 0, maximum: 1800 } },
 };
 const ajv = new Ajv({ allErrors: true });
 addFormats(ajv);
@@ -79,6 +82,21 @@ export function contentRouter(kind: ContentKind, admin = false) {
           const youtubeUrl = kind === "music" ? data.youtubeUrl : kind === "video" ? data.videoUrl : "";
           if (youtubeUrl && !getYouTubeId(youtubeUrl)) throw { validation: true };
           if (kind === "video" && data.teaserUrl && !isDirectVideoUrl(data.teaserUrl)) throw { validation: true };
+          if (kind === "video") {
+            let duration = 1800;
+            if (data.teaserUrl?.startsWith("/api/video-media/")) {
+              const name = data.teaserUrl.slice("/api/video-media/".length);
+              if (!videoNamePattern.test(name)) throw { validation: true };
+              const upload = await trx("cms_video_uploads").where({ name, status: "Ready" }).first();
+              if (!upload) throw { validation: true };
+              duration = Number(upload.duration_seconds);
+              if (data.teaserStartSeconds == null && data.teaserEndSeconds == null) {
+                data.teaserStartSeconds = 0;
+                data.teaserEndSeconds = Math.min(15, duration);
+              }
+            }
+            if (!validVideoLoop(data, duration)) throw { validation: true };
+          }
           const id = old?.id || data.id || randomUUID();
           const status = data.status || "Draft";
           delete data.id; delete data.status;
