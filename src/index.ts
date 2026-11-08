@@ -9,6 +9,7 @@ import paymentRouter from "./routes/payment.route";
 import { requireAdmin } from "./middlewares/authGuard.mdw";
 import { contentRouter, ContentKind } from "./routes/content.route";
 import { adminMediaRouter, publicMediaRouter } from "./routes/media.route";
+import { adminVideoMediaRouter, publicVideoMediaRouter } from "./routes/videoMedia.route";
 
 import { newsletterRouter, adminNewsletterRouter } from "./routes/newsletter.route";
 
@@ -32,6 +33,8 @@ app.use("/api/payments", paymentRouter);
 app.use("/api/checkout", checkoutRouter);
 app.use("/api/admin/media", adminMediaRouter);
 app.use("/api/media", publicMediaRouter);
+app.use("/api/admin/video-media", adminVideoMediaRouter);
+app.use("/api/video-media", publicVideoMediaRouter);
 for (const [path, kind] of [["news", "news"], ["music", "music"], ["videos", "video"]] as const) {
   app.use(`/api/${path}`, contentRouter(kind as ContentKind));
   app.use(`/api/admin/${path}`, contentRouter(kind as ContentKind, true));

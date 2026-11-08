@@ -14,6 +14,7 @@ const db=knex({client:'pg',connection:'postgresql://lah_test:lah_test_local@127.
    await trx.raw(fs.readFileSync('src/database/migrations/007_store_vnd_delivery.sql','utf8'));
    await trx('category').insert([{category_id:'music',label:'MUSIC'},{category_id:'merch',label:'MERCH'}]).onConflict('category_id').ignore();
    await trx.raw(fs.readFileSync('src/database/migrations/004_cms_content.sql','utf8'));
+   await trx.raw(fs.readFileSync('src/database/migrations/20261107101642_cms_video_uploads.sql','utf8'));
    await trx.raw(fs.readFileSync('src/database/migrations/006_newsletter.sql','utf8'));
    await trx.raw(fs.readFileSync('src/database/migrations/20261106101724_newsletter_email.sql','utf8'));
   });
