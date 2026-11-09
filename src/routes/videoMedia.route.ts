@@ -46,7 +46,8 @@ adminVideoMediaRouter.post("/uploads", async (req, res) => {
     const token = new URL(storageUrl(config.base, data.url)).searchParams.get("token");
     if (!token) throw new Error("Upload not available");
     await db("cms_video_uploads").insert({ name, size_bytes: size, mime_type: contentType, duration_seconds: duration, created_by: res.locals.adminUser.id });
-    const endpoint = new URL(`${config.base}/upload/resumable`);
+    // Signed upload capabilities use the TUS /sign route, not bearer-token auth.
+    const endpoint = new URL(`${config.base}/upload/resumable/sign`);
     if (/^[a-z0-9]+\.supabase\.co$/.test(endpoint.hostname)) endpoint.hostname = endpoint.hostname.replace(".supabase.co", ".storage.supabase.co");
     res.status(201).json({ name, token, endpoint: endpoint.href, bucket: VIDEO_BUCKET, contentType, expiresIn: 7200 });
   } catch { res.status(503).json({ message: "Video upload unavailable. Check the private video bucket and migrations." }); }
@@ -60,7 +61,8 @@ adminVideoMediaRouter.post("/uploads/:name/complete", async (req, res) => {
     if (upload.status !== "Ready") {
       const config = storage(req.headers.authorization);
       const { data: info } = await axios.get(`${config.base}/object/info/${VIDEO_BUCKET}/${name}`, { headers: config.headers, timeout: 10000, maxRedirects: 0 });
-      if (Number(info.metadata?.size) !== Number(upload.size_bytes) || info.metadata?.mimetype !== upload.mime_type) {
+      // The info API's `metadata` is user metadata; use its authoritative fields.
+      if (Number(info?.size) !== Number(upload.size_bytes) || info?.content_type !== upload.mime_type) {
         res.status(422).json({ message: "Uploaded file does not match its declared size or type." }); return;
       }
       const { data } = await axios.get(`${config.base}/object/authenticated/${VIDEO_BUCKET}/${name}`, {

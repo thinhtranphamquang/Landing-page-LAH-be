@@ -32,6 +32,8 @@ Do not repeat setup merely because remote migration timestamps differ from filen
    upload capability and inserts a private Pending row.
 3. The browser uploads directly to Supabase Storage using TUS, 6 MiB chunks,
    bounded retries, progress and cancellation. File bytes bypass Vercel.
+   Signed tickets use `/storage/v1/upload/resumable/sign` and `x-signature`;
+   hosted projects use their direct `.storage.supabase.co` hostname.
    The capability expires after two hours and stays only in memory.
 4. `POST /api/admin/video-media/uploads/:name/complete` checks uploader ownership,
    stored size/MIME and MP4/WebM header before marking the row Ready. Completion
@@ -102,6 +104,45 @@ repository has an existing SQL migration layout and production migration history
    This live acceptance step has **not** been run in this local task.
 
 ## Local evidence
+
+### Signed upload endpoint correction — 09 November 2026
+
+A 27,831,858-byte MP4 failed before uploading, below the 52,428,800-byte limit.
+Storage logs returned HTTP 400, `AccessDenied: Invalid Compact JWS`. The backend
+issued `/upload/resumable` while Admin supplied a signed capability through
+`x-signature`. Signed TUS uploads require `/upload/resumable/sign`, as shown in
+the [official signed upload example](https://github.com/supabase/supabase/blob/master/examples/storage/resumable-upload-signed-uppy/index.html).
+The backend now issues that endpoint; the regression checks the ticket contract.
+This correction is local only until explicitly released. No bucket, policy,
+migration or Production deployment change is required for local verification.
+The regression failed on the old endpoint, then passed after the correction.
+On 09 November, `npm test` passed 45 tests (7 integration skips) and `npm run
+test:db` passed all 59 tests against Docker PostgreSQL on loopback. The local
+backend was restarted with email disabled; `/health` and `/ready` returned 200.
+Live retries after the endpoint correction reached signed TUS 201/204 and stored
+the complete MP4, but exposed a second error during completion: the backend read
+`metadata.size`/`metadata.mimetype` from the object-info response. That REST API
+returns authoritative `size`/`content_type` at the top level; `metadata` contains
+user metadata. See the [Storage info renderer](https://github.com/supabase/storage/blob/master/src/storage/renderer/info.ts).
+Completion now uses the authoritative fields. The fixture matches the API,
+including null user metadata, and rejects wrong size/MIME even if user metadata
+claims the expected values. Before the correction, that regression failed;
+afterward, `npm test` and all 59 Docker DB tests passed again.
+Live local Admin acceptance was then confirmed by the user: the same MP4
+uploaded, previewed, saved as Draft, and still previewed with the selected loop
+after reload. A read-only DB check confirmed a Ready upload and persisted bounds
+10.57–25.32 seconds. Existing CMS fingerprints matched the pre-test baseline.
+Cleanup completed on 09 November: the disposable QA draft was deleted; the user
+removed the four exact test Storage objects in Dashboard. After read-only checks
+confirmed their absence and no remaining CMS references, the five test upload
+registry rows were deleted. Postchecks found no test draft, objects or registry
+rows; pre-test CMS fingerprints, Storage objects and upload rows were preserved.
+No delete policy or privileged Storage key was added for cleanup.
+This verifies the local backend against the existing Supabase project, not the
+unchanged Production backend deployment. Publishing/public playback was not part
+of this Draft-only acceptance.
+
+### Previous implementation verification
 
 Backend build and `npm test`: 45 passed, 7 intentional integration skips.
 `npm run test:db`: 59/59 passed, no skips, with disposable PostgreSQL on loopback
