@@ -21,7 +21,9 @@ before(async()=>{
   if(req.url.startsWith('/storage/v1/object/upload/sign/')){res.end(JSON.stringify({url:'/object/upload/sign/lah-cms-video/'+name+'?token=fixture'}));return;}
   if(req.url.startsWith('/storage/v1/object/sign/')){res.end(JSON.stringify({signedURL:'/object/sign/lah-cms-video/'+name+'?token=fixture'}));return;}
   const object=objects.get(name); if(!object){res.writeHead(404);res.end('{}');return;}
-  if(req.url.includes('/object/info/')){res.end(JSON.stringify({metadata:{size:object.bytes.length,mimetype:object.mime}}));return;}
+  // Storage's info API returns authoritative size/type at the top level.
+  // `metadata` is user-supplied and must not decide upload validation.
+  if(req.url.includes('/object/info/')){res.end(JSON.stringify({size:object.bytes.length,content_type:object.mime,metadata:object.userMetadata??null}));return;}
   if(req.headers.range==='bytes=0-63'){res.writeHead(206,{'Content-Type':object.mime});res.end(object.bytes.subarray(0,64));return;}
   res.writeHead(400);res.end('{}');
  });
@@ -54,14 +56,16 @@ test('video upload completion, CMS ranges, publication privacy and registry/Stor
   await db.raw('SET search_path TO ??',[schema]);
   await db.raw(migrate('004_cms_content.sql'));await db.raw(migrate('20261107101642_cms_video_uploads.sql'));await db.raw(migrate('20261107101642_cms_video_uploads.sql'));
   const ticketResponse=await request('POST','/admin/video-media/uploads',{size:128,contentType:'video/mp4',duration:20});assert.equal(ticketResponse.status,201);
-  const ticket=await ticketResponse.json();assert.equal(ticket.bucket,'lah-cms-video');assert.ok(ticket.endpoint.endsWith('/upload/resumable'));
+  const ticket=await ticketResponse.json();assert.equal(ticket.bucket,'lah-cms-video');assert.equal(ticket.endpoint,`${process.env.SUPABASE_URL}/storage/v1/upload/resumable/sign`);
   const mediaUrl='/video-media/'+ticket.name;
   assert.equal((await request('GET',mediaUrl,undefined,null)).status,404);
   const draft={title:'QA loop',label:'NEW VIDEO',videoUrl:'https://youtu.be/upC0R-u8XhQ',teaserUrl:'/api'+mediaUrl,status:'Published',teaserStartSeconds:5,teaserEndSeconds:17};
   assert.equal((await request('POST','/admin/videos',draft)).status,400);
   objects.set(ticket.name,{bytes:Buffer.alloc(128),mime:'video/mp4'});
   assert.equal((await request('POST',`/admin/video-media/uploads/${ticket.name}/complete`,{})).status,422);
-  objects.set(ticket.name,{bytes:video,mime:'video/webm'});
+  objects.set(ticket.name,{bytes:video,mime:'video/webm',userMetadata:{size:128,mimetype:'video/mp4'}});
+  assert.equal((await request('POST',`/admin/video-media/uploads/${ticket.name}/complete`,{})).status,422);
+  objects.set(ticket.name,{bytes:Buffer.concat([video,Buffer.from([0])]),mime:'video/mp4',userMetadata:{size:128,mimetype:'video/mp4'}});
   assert.equal((await request('POST',`/admin/video-media/uploads/${ticket.name}/complete`,{})).status,422);
   objects.set(ticket.name,{bytes:video,mime:'video/mp4'});
   assert.equal((await request('POST',`/admin/video-media/uploads/${ticket.name}/complete`,{})).status,200);
