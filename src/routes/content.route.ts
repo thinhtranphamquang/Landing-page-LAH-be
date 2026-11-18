@@ -4,7 +4,7 @@ import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import db from "../utils/db.util";
 import { requireAdmin } from "../middlewares/authGuard.mdw";
-import { getYouTubeId, isDirectVideoUrl, validVideoLoop } from "../utils/contentMedia.util";
+import { getYouTubeId, isDirectVideoUrl } from "../utils/contentMedia.util";
 import { videoNamePattern } from "./videoMedia.route";
 
 export type ContentKind = "news" | "music" | "video";
@@ -44,9 +44,15 @@ export function contentRouter(kind: ContentKind, admin = false) {
       res.status(400).json({ message: "Invalid status filter" }); return;
     }
     try {
+      const started = performance.now();
       const q = query();
       if (admin && req.query.status) q.where({ status: req.query.status });
       const rows = await q.orderByRaw("coalesce(nullif(data->>'date',''), updated_at::text) desc").orderBy("id");
+      if (!admin) {
+        // ETag revalidation saves repeat transfers; always query publication first.
+        res.setHeader("Cache-Control", "private, no-cache, must-revalidate");
+        res.setHeader("Server-Timing", `db;dur=${(performance.now() - started).toFixed(1)}`);
+      }
       res.json(rows.map(serialize));
     } catch { res.status(503).json({ message: "Content service unavailable" }); }
   });
@@ -83,19 +89,16 @@ export function contentRouter(kind: ContentKind, admin = false) {
           if (youtubeUrl && !getYouTubeId(youtubeUrl)) throw { validation: true };
           if (kind === "video" && data.teaserUrl && !isDirectVideoUrl(data.teaserUrl)) throw { validation: true };
           if (kind === "video") {
-            let duration = 1800;
             if (data.teaserUrl?.startsWith("/api/video-media/")) {
               const name = data.teaserUrl.slice("/api/video-media/".length);
               if (!videoNamePattern.test(name)) throw { validation: true };
               const upload = await trx("cms_video_uploads").where({ name, status: "Ready" }).first();
               if (!upload) throw { validation: true };
-              duration = Number(upload.duration_seconds);
-              if (data.teaserStartSeconds == null && data.teaserEndSeconds == null) {
-                data.teaserStartSeconds = 0;
-                data.teaserEndSeconds = Math.min(15, duration);
-              }
             }
-            if (!validVideoLoop(data, duration)) throw { validation: true };
+            // Clips are trimmed before upload. Accept legacy numeric fields for
+            // rollout compatibility, but never persist a playback trim range.
+            data.teaserStartSeconds = null;
+            data.teaserEndSeconds = null;
           }
           const id = old?.id || data.id || randomUUID();
           const status = data.status || "Draft";

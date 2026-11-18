@@ -3,11 +3,15 @@ import axios from "axios";
 import { randomUUID } from "node:crypto";
 import { requireAdmin } from "../middlewares/authGuard.mdw";
 import db from "../utils/db.util";
+import { MediaCache } from "../utils/mediaCache.util";
 
 export const VIDEO_BUCKET = "lah-cms-video";
 export const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 export const videoNamePattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.(mp4|webm)$/;
 const mimeExtensions: Record<string, string> = { "video/mp4": "mp4", "video/webm": "webm" };
+// Reuse a 60-second capability for at most 30 seconds, measured from BEFORE
+// signing. Keeps Storage CDN keys stable without extending capability lifetime.
+const publicReads = new MediaCache<string>(128, 256 * 1024, 30000);
 function storage(token?: string) {
   const url = process.env.SUPABASE_URL?.replace(/\/$/, "");
   const key = process.env.SUPABASE_PUBLISHABLE_KEY;
@@ -89,10 +93,14 @@ publicVideoMediaRouter.get("/:name", async (req, res) => {
   if (!videoNamePattern.test(req.params.name)) { res.status(404).end(); return; }
   try {
     const url = `/api/video-media/${req.params.name}`;
+    const started = performance.now();
     const published = await db("cms_content").where({ kind: "video", status: "Published" }).whereRaw("data->>'teaserUrl' = ?", [url]).first();
     const ready = published && await db("cms_video_uploads").where({ name: req.params.name, status: "Ready" }).first();
     if (!ready) { res.status(404).end(); return; }
+    const checked = performance.now();
+    const signedUrl = await publicReads.read(`${storage().base}/${req.params.name}`, () => signedRead(req.params.name, 60), value => Buffer.byteLength(value));
+    res.setHeader("Server-Timing", `db;dur=${(checked - started).toFixed(1)}, signing;dur=${(performance.now() - checked).toFixed(1)}`);
     // Stream/range requests go directly to Storage, never through Vercel's payload limit.
-    res.redirect(307, await signedRead(req.params.name, 60));
+    res.redirect(307, signedUrl);
   } catch { res.status(503).end(); }
 });

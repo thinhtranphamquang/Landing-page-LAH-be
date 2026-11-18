@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const integration = process.env.LAH_DB_TEST === '1';
 // Tests NEVER consume DATABASE_URL from a developer's .env.
-process.env.DATABASE_URL = 'postgresql://lah_test:lah_test_local@127.0.0.1:55432/lah_test';
+process.env.DATABASE_URL = require('../scripts/local-test-db.cjs');
 process.env.DB_SSL = 'false';
 process.env.CORS_ORIGIN = 'http://localhost:5174,http://127.0.0.1:5174';
 process.env.SUPABASE_PUBLISHABLE_KEY = 'test-key';
