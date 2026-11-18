@@ -10,6 +10,16 @@ Cả ba repo ở `codex/landing-load-performance`, baseline FE `73b3260`, Admin 
 
 Ngày 19/11, người dùng chọn tạo ba PR từ nhánh hiệu năng vào `main`, giữ quy trình hiện tại. Sau khi người dùng merge, FE/BE cần PR riêng `main → release`; Admin merge `main` sẽ kích hoạt Production. Dùng **Create a merge commit**, không squash/rebase. Kiểm chứng trước commit ngày 19/11: FE 40/40 + build; Admin 34/34 + build; BE `npm test` 47 pass/7 DB skip và `test:db` 59/59 không skip. Không đổi schema/cloud hoặc nội dung CMS thật.
 
+### PR đã tạo ngày 19/11/2026
+
+| Repo | Commit tính năng | PR vào main |
+| --- | --- | --- |
+| BE | `d428cc24613f579673c5ffbf100be1542247eaa2` | [BE #18](https://github.com/thinhtranphamquang/Landing-page-LAH-be/pull/18) |
+| Admin | `8a6e6a6d974b11a79ae4453e7c922afea0ef564f` | [Admin #9](https://github.com/thinhtranphamquang/Landing-page-LAH-admin/pull/9) |
+| FE | `f070960f65a95079f21c63a1b7a8c76a52b5420c` | [FE #19](https://github.com/thinhtranphamquang/Landing-page-LAH-fe/pull/19) |
+
+Đã push ba nhánh; PR mở để người dùng review/merge, chưa merge Production. Commit cập nhật tài liệu sau commit tính năng chỉ bổ sung liên kết bàn giao. Kiểm tra check/Preview tại HEAD mới nhất của từng PR trước khi merge; không lấy kết quả deployment 08/11 làm bằng chứng cho đợt này. Sau khi người dùng merge vào main, tạo PR main → release riêng cho BE/FE. Admin main là Production. Không bật auto-merge.
+
 ## 1. Phạm vi và quyết định đã chốt
 
 - Mục tiêu hoàn tất trước **02/12/2026**; go-live đề xuất 30/11, dự phòng 01/12. Đây là mục tiêu, chưa phải nghiệm thu.
