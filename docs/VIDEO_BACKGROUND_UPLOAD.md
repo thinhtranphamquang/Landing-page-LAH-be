@@ -1,4 +1,6 @@
-# Admin video upload and loop selection — 07 November 2026
+# Admin video upload and whole-clip loop — updated 18 November 2026
+
+Current performance-branch implementation: clips are trimmed externally, Admin/FE loop the entire file, no trim controls. Not merged/deployed to Production yet; [performance report](PERFORMANCE_2026-11-18.md) overrides the historical loop-selection results below.
 
 Status as of 08 November 2026: the private bucket and both reviewed migrations
 have been applied to the LAH Supabase project. Backend and FE releases were verified
@@ -38,27 +40,26 @@ Do not repeat setup merely because remote migration timestamps differ from filen
 4. `POST /api/admin/video-media/uploads/:name/complete` checks uploader ownership,
    stored size/MIME and MP4/WebM header before marking the row Ready. Completion
    is repeat-safe. It returns `/api/video-media/<uuid>.mp4` (or `.webm`).
-5. The CMS save stores that URL with numeric `teaserStartSeconds` and
-   `teaserEndSeconds` in the existing JSONB document. Managed files must be Ready.
+5. CMS save stores the URL and clears legacy `teaserStartSeconds` /
+   `teaserEndSeconds` to null in existing JSONB. Managed files must be Ready.
    Uploading alone does not save or publish a CMS record.
 6. The landing resolves the relative media URL against the API origin. The media
    route checks a current Published reference and Ready row, then redirects to a
-   short-lived signed Storage URL. Native video loops the selected segment muted.
+   short-lived signed Storage URL. Native video loops the whole file muted.
    Full YouTube playback remains separate.
 
 The browser verifies readable duration; the server stores that declared duration
-and validates ranges against it. The server does not decode the entire video or
+without using it as a playback trim range. The server does not decode the entire video or
 independently verify its duration. Header checks are not transcoding or a codec
 compatibility guarantee. MP4/H.264 is the recommended upload format.
 
 ## Limits and compatibility
 
 - Source: MP4/WebM, at most 52,428,800 bytes (50 MiB), 1–1,800 seconds.
-- Loop: start >= 0, end > start, duration 1–60 seconds, within source duration.
-- Both bounds may be omitted for older records: playback defaults to the first
-  15 seconds or the entire file if shorter. Newly uploaded/replaced video resets
-  to this default. Changing only the YouTube link does not replace the background.
-- Admin accepts seconds or `minutes:seconds` and offers current-frame selection.
+- Whole-file loop: no legacy range/default 15-second behavior on the new FE.
+- Admin previews the whole clip. A short pre-cut clip is the user's responsibility.
+- Numeric legacy range fields remain accepted for rollout compatibility, then clear
+  to null on save; old records are ignored by the new player without DB backfill.
 - No cut/transcode/compression occurs. A 50 MiB source remains 50 MiB; prefer a
   small, optimized 720p/1080p background. No YouTube downloading is involved.
 - Draft/unreferenced uploads remain private. Removed or abandoned files are not

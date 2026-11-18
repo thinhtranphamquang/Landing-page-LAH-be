@@ -3,9 +3,13 @@ import axios from "axios";
 import { randomUUID } from "node:crypto";
 import { requireAdmin } from "../middlewares/authGuard.mdw";
 import db from "../utils/db.util";
+import { MediaCache } from "../utils/mediaCache.util";
 
 const bucket = "lah-cms";
 const filePattern = /^[a-f0-9-]{36}\.(png|jpg|webp)$/;
+// Immutable UUID uploads; private to this function instance, never a CDN grant.
+const publicImages = new MediaCache<Buffer>(128, 25 * 1024 * 1024, 60000);
+class InvalidStoredImage extends Error {}
 export function imageType(data: Buffer) {
   if (!Buffer.isBuffer(data) || data.length < 12) return null;
   if (data.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) return { ext: "png", mime: "image/png" };
@@ -40,22 +44,34 @@ const download = (admin: boolean): RequestHandler => async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   if (!filePattern.test(name)) { res.status(404).end(); return; }
   try {
+    const started = performance.now();
     if (!admin && !await db("cms_content").where({ status: "Published" }).whereRaw("data->>'imageUrl' = ?", [`/api/media/${name}`]).first()) {
       res.status(404).end(); return;
     }
+    const checked = performance.now();
     const config = storageConfig(admin ? req.headers.authorization : undefined);
-    const response = await axios.get(`${config.url}/authenticated/${bucket}/${name}`, {
-      headers: config.headers, responseType: "arraybuffer", timeout: 15000, maxRedirects: 0, maxContentLength: 5 * 1024 * 1024,
-    });
-    const data = Buffer.from(response.data);
+    const load = async () => {
+      const response = await axios.get(`${config.url}/authenticated/${bucket}/${name}`, {
+        headers: config.headers, responseType: "arraybuffer", timeout: 15000, maxRedirects: 0, maxContentLength: 5 * 1024 * 1024,
+      });
+      const data = Buffer.from(response.data);
+      if (!imageType(data)) throw new InvalidStoredImage();
+      return data;
+    };
+    // Admin previews never populate or consume the anonymous cache.
+    const data = admin ? await load() : await publicImages.read(`${config.url}/${name}`, load, value => value.length);
     const type = imageType(data);
     if (!type) { res.status(502).end(); return; }
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Content-Type", type.mime);
+    if (!admin) {
+      res.setHeader("Cache-Control", "private, no-cache, must-revalidate");
+      res.setHeader("Server-Timing", `db;dur=${(checked - started).toFixed(1)}, media;dur=${(performance.now() - checked).toFixed(1)}`);
+    }
     res.send(data);
   } catch (error) {
     const missing = axios.isAxiosError(error) && [400,401,403,404].includes(error.response?.status || 0);
-    res.status(missing ? 404 : 503).end();
+    res.status(error instanceof InvalidStoredImage ? 502 : missing ? 404 : 503).end();
   }
 };
 adminMediaRouter.get("/:name", download(true));

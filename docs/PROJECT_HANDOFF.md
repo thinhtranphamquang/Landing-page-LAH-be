@@ -1,8 +1,14 @@
 # LAH — Bàn giao hiện trạng liên repo
 
-Cập nhật **08/11/2026**, Asia/Bangkok (UTC+7). Đây là snapshot đã đối chiếu source/Git và bằng chứng triển khai ghi dưới đây; không phải trạng thái cloud trực tiếp. Đọc cùng `../AGENTS.md`, `../PROJECT_CONTEXT.md` và `NEW_DEVICE_SETUP.md`.
+Cập nhật **19/11/2026**, Asia/Bangkok (UTC+7). Đây là snapshot đã đối chiếu source/Git và bằng chứng triển khai ghi dưới đây; không phải trạng thái cloud trực tiếp. Đọc cùng `../AGENTS.md`, `../PROJECT_CONTEXT.md` và `NEW_DEVICE_SETUP.md`.
 
 File này và `NEW_DEVICE_SETUP.md` có bản giống nhau trong cả ba repo để clone một repo vẫn có context chung. Khi thay đổi contract/trạng thái chung, cập nhật ba bản trong cùng đợt bàn giao và ghi rõ phần chưa xác minh. Tài liệu repo chỉ phụ thuộc file đã track; không yêu cầu lịch sử chat hoặc file trên máy cũ.
+
+## Đợt sửa hiệu năng 18–19/11/2026 — chưa merge/deploy Production
+
+Cả ba repo ở `codex/landing-load-performance`, baseline FE `73b3260`, Admin `30c38f7`, BE `12ea71e`. Đã giảm request CMS 5→3, cache media có giới hạn sau kiểm tra Published/Ready, ETag revalidation, preload gần section/nav intent và giữ player. Admin bỏ mốc cắt; người dùng cắt clip ngoài Admin, landing lặp toàn file, kể cả bản ghi cũ. **Cần thay clip dài trước rollout FE nếu không muốn phát toàn file cũ.** Không có migration/cloud mutation. Chi tiết và kết quả 40 FE/34 Admin/59 DB tests trong [báo cáo hiệu năng](PERFORMANCE_2026-11-18.md); mục Git/deployment cũ bên dưới là lịch sử, không mô tả deployment của đợt này.
+
+Ngày 19/11, người dùng chọn tạo ba PR từ nhánh hiệu năng vào `main`, giữ quy trình hiện tại. Sau khi người dùng merge, FE/BE cần PR riêng `main → release`; Admin merge `main` sẽ kích hoạt Production. Dùng **Create a merge commit**, không squash/rebase. Kiểm chứng trước commit ngày 19/11: FE 40/40 + build; Admin 34/34 + build; BE `npm test` 47 pass/7 DB skip và `test:db` 59/59 không skip. Không đổi schema/cloud hoặc nội dung CMS thật.
 
 ## 1. Phạm vi và quyết định đã chốt
 
@@ -39,10 +45,10 @@ Người dùng tự merge. Khi có thay đổi liên repo: backend/schema/storag
 
 ### Video nền và Admin
 
-- Native MP4/WebM muted, loop `teaserStartSeconds` → `teaserEndSeconds`; không iframe YouTube nền, không nút Pause background. Play mở full YouTube riêng. View More/trang danh sách video chưa làm.
-- Admin upload tối đa 50 MiB; nguồn 1–1,800 giây; đoạn loop 1–60 giây. Nhập mốc hoặc lấy thời điểm đang xem, phát thử, lưu/reload. Thay file mặc định 0–15 giây hoặc hết file nếu ngắn hơn; bản ghi cũ thiếu cả hai mốc cũng dùng mặc định này. Chỉ đổi link YouTube không tự đổi file nền.
+- Native MP4/WebM muted, loop toàn bộ file đã cắt sẵn; FE bỏ qua mốc legacy; không iframe YouTube nền, không nút Pause background. Play mở full YouTube riêng. View More/trang danh sách video chưa làm.
+- Admin upload tối đa 50 MiB, nguồn 1–1,800 giây. Tự cắt trước upload; Admin chỉ preview toàn clip, upload, lưu/xuất bản. Không chọn mốc/default 15 giây; khi lưu hai field legacy về null. Chỉ đổi link YouTube không tự đổi file nền.
 - TUS upload trực tiếp tới private Storage bằng ticket backend, chunk 6 MiB, progress/cancel/retry. Backend kiểm tra người upload, size/MIME/header trước khi registry Ready. Duration do browser khai báo, chưa có server ffprobe.
-- Không cắt/nén/transcode file; chưa cleanup media hay resume sau reload. Upload không tự lưu/xuất bản bản ghi. Public signed read 60 giây, Admin preview 15 phút; unpublish chặn request mới, link đã cấp tồn tại đến hết hạn.
+- Không cắt/nén/transcode file; chưa cleanup media hay resume sau reload. Upload không tự lưu/xuất bản bản ghi. Public signed read 60 giây, Admin preview 15 phút; unpublish chặn request cấp mới; bytes/link đã cấp chịu TTL Storage/CDN, không bảo đảm thu hồi tức thì.
 - Thiếu/lỗi clip hoặc reduced motion dùng poster; offscreen/tab ẩn/modal dừng nền. Clip QA trên máy cũ không được đưa lên CMS Production.
 
 ### Auth, CMS, newsletter và store

@@ -1,6 +1,6 @@
 # LAH — Tiếp tục trên máy mới
 
-Cập nhật 08/11/2026. Áp dụng cho cả ba repo; đọc `PROJECT_HANDOFF.md` trước. Source, tài liệu và test đã track đi theo Git. `.env`, phiên đăng nhập, plugin/CLI credentials, server đang chạy và dữ liệu QA tạm không đi theo Git.
+Cập nhật 19/11/2026. Áp dụng cho cả ba repo; đọc `PROJECT_HANDOFF.md` trước. Source, tài liệu và test đã track đi theo Git. `.env`, phiên đăng nhập, plugin/CLI credentials, server đang chạy và dữ liệu QA tạm không đi theo Git.
 
 ## 1. Lấy đúng source và context
 
@@ -14,7 +14,7 @@ git clone https://github.com/thinhtranphamquang/Landing-page-LAH-admin.git
 git clone https://github.com/thinhtranphamquang/Landing-page-LAH-be.git
 ```
 
-Sau khi các PR tài liệu đã merge: main có tài liệu mới. Nếu muốn dùng đúng code đang triển khai, chọn FE/BE `release`, Admin `main`; FE/BE cần merge main → release để nhánh release cũng có tài liệu này. Trước khi PR merge, checkout nhánh `codex/docs-device-handoff` trong từng repo để review tài liệu.
+Các PR tài liệu 08/11 đã merge. Để dùng nhánh Production, chọn FE/BE `release`, Admin `main`. Đợt hiệu năng 18–19/11 nằm trên `codex/landing-load-performance`, PR vào `main` theo lựa chọn người dùng; trước khi PR merge, checkout nhánh này trong cả ba repo để review/test đồng bộ. FE/BE cần PR tiếp theo `main → release` mới đưa thay đổi lên Production; Admin merge `main` sẽ kích hoạt Production.
 
 ```sh
 git -C Landing-page-LAH-fe fetch origin
@@ -88,6 +88,8 @@ npm run db:test:down
 ```
 
 Compose project `lah-baseline-test`, PostgreSQL 16, bind `127.0.0.1:55432`, database `lah_test`, tmpfs. Stop sẽ mất dữ liệu QA, cần setup lại. Script test/setup cố định local, không lấy production DATABASE_URL. Test dùng PostgreSQL thật và Auth/Storage fixture; không phải nghiệm thu Supabase cloud. Không chạy migration/reset remote để chữa lỗi setup máy mới.
+
+Cập nhật 18/11: nếu Windows giữ cổng 55432, chọn cổng localhost trống, đặt `$env:LAH_TEST_DB_PORT='5544'` trước **cả** ba lệnh up/setup/test:db trong cùng terminal. Compose và test helper cùng dùng cổng này; host/database/credential QA vẫn cố định local, không lấy DATABASE_URL cloud. Không chạy hai container cùng cổng; kiểm tra `docker ps` và dùng đúng compose project đã tạo khi dọn. Bỏ biến bằng `Remove-Item Env:LAH_TEST_DB_PORT` sau khi xong. Đợt hiệu năng hiện dùng container riêng 5544 như [báo cáo](PERFORMANCE_2026-11-18.md), không phải compose project mặc định.
 
 ## 4. Chạy ba ứng dụng local
 
