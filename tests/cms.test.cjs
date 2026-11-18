@@ -5,12 +5,12 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
-process.env.DATABASE_URL = 'postgresql://lah_test:lah_test_local@127.0.0.1:55432/lah_test';
+process.env.DATABASE_URL = require('../scripts/local-test-db.cjs');
 process.env.DB_SSL = 'false';
 process.env.SUPABASE_PUBLISHABLE_KEY = 'cms-test-key';
 const app = require('../dist/index').default;
 const db = require('../dist/utils/db.util').default;
-let server, upstream, base;
+let server, upstream, base, imageReads = 0;
 const objects = new Map();
 const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64');
 before(async () => {
@@ -25,7 +25,7 @@ before(async () => {
       const chunks=[]; req.on('data',c=>chunks.push(c)); req.on('end',()=>{objects.set(name,Buffer.concat(chunks));res.end('{}');}); return;
     }
     if (!objects.has(name)) { res.writeHead(404);res.end();return; }
-    res.setHeader('Content-Type','image/png');res.end(objects.get(name));
+    imageReads++; res.setHeader('Content-Type','image/png');res.end(objects.get(name));
   });
   await new Promise(r=>upstream.listen(0,'127.0.0.1',r));
   process.env.SUPABASE_URL = `http://127.0.0.1:${upstream.address().port}`;
@@ -104,10 +104,25 @@ test('CMS Admin -> PostgreSQL -> Public, publication, media privacy and RLS', {s
     assert.equal((await fetch(base+imageUrl.replace('/api/media/','/api/admin/media/'),{headers:{Authorization:'Bearer admin'}})).status,200);
     const news=(await admin.fetchAdminItems('news',[])).items[0];
     assert.equal((await admin.updateAdminItem('news',news.id,{...news,imageUrl})).source,'api');
-    const publicImage=await fetch(base+imageUrl);assert.equal(publicImage.status,200);assert.equal(publicImage.headers.get('cache-control'),'no-store');
+    const publicImage=await fetch(base+imageUrl);assert.equal(publicImage.status,200);assert.equal(publicImage.headers.get('cache-control'),'private, no-cache, must-revalidate');
+    const reads = imageReads;
+    const again = await fetch(base+imageUrl); assert.equal(again.status,200); assert.equal(imageReads,reads);
+    const etag = again.headers.get('etag'); assert.ok(etag);
+    assert.equal((await fetch(base+imageUrl,{headers:{'If-None-Match':etag,'Cache-Control':'max-age=0'}})).status,304);
+    // Neither cached bytes nor conditional headers may bypass a failed DB check.
+    await db.schema.renameTable('cms_content','cms_content_offline');
+    try {
+      const unavailable = await fetch(base+imageUrl,{headers:{'If-None-Match':etag,'Cache-Control':'max-age=0'}});
+      assert.equal(unavailable.status,503);
+      assert.equal(unavailable.headers.get('cache-control'),'no-store');
+    } finally { await db.schema.renameTable('cms_content_offline','cms_content'); }
     assert.equal((await pub.getNews()).items[0].imageUrl,base+imageUrl);
     assert.equal((await admin.updateAdminItem('news',news.id,{...news,imageUrl,status:'Draft'})).source,'api');
     assert.equal((await fetch(base+imageUrl)).status,404);
+    assert.equal((await fetch(base+imageUrl,{headers:{'If-None-Match':etag,'Cache-Control':'max-age=0'}})).status,404);
+    // Malformed upstream bytes are a bad gateway, never a retained image.
+    objects.set(imageUrl.split('/').pop(),Buffer.from('<html>not an image</html>'));
+    assert.equal((await fetch(base+imageUrl.replace('/api/media/','/api/admin/media/'),{headers:{Authorization:'Bearer admin'}})).status,502);
     // Effective Data API role checks, with transactions/savepoints around denied writes.
     await db.transaction(async trx=>{
       for(const role of ['anon','authenticated']) {

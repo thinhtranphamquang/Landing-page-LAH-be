@@ -1,7 +1,7 @@
 // Deliberately fixed to the disposable local DB; never reads DATABASE_URL.
 const knex=require('knex');
 const fs=require('node:fs');
-const db=knex({client:'pg',connection:'postgresql://lah_test:lah_test_local@127.0.0.1:55432/lah_test'});
+const db=knex({client:'pg',connection:require('./local-test-db.cjs')});
 (async()=>{
  try {
   await db.transaction(async trx=>{

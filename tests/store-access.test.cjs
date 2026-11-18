@@ -9,7 +9,7 @@ const migration = fs.readFileSync(path.join(__dirname, '../src/database/migratio
 test('store Data API roles read but cannot write; RLS also denies writes after accidental DML grants',
   {skip: process.env.LAH_DB_TEST !== '1'}, async () => {
     // Never read a developer's .env or connect to a remote database.
-    const client = new Client({connectionString: 'postgresql://lah_test:lah_test_local@127.0.0.1:55432/lah_test'});
+    const client = new Client({connectionString: require('../scripts/local-test-db.cjs')});
     await client.connect();
     try {
       await client.query('BEGIN');

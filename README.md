@@ -27,7 +27,8 @@ See [setup, API flow, limits and verification](docs/VIDEO_BACKGROUND_UPLOAD.md).
    are not provided by the PostgreSQL container; see the new-device media caveat.
 7. `npm run db:test:down` stops/removes only this test Compose project.
 
-The test DB binds only 127.0.0.1:55432, uses disposable tmpfs storage, and loses
+The test DB binds only 127.0.0.1 (default port 55432; numeric LAH_TEST_DB_PORT
+override supported), uses disposable tmpfs storage, and loses
 all data when stopped. Run setup again after starting a new container. Tests use
 a fixed local connection, never a Supabase URL; each integration run creates and
 removes a randomly named schema. Supabase Auth responses are simulated in tests;
