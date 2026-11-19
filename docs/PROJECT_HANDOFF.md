@@ -4,7 +4,15 @@ Cập nhật **19/11/2026**, Asia/Bangkok (UTC+7). Đây là snapshot đã đố
 
 File này và `NEW_DEVICE_SETUP.md` có bản giống nhau trong cả ba repo để clone một repo vẫn có context chung. Khi thay đổi contract/trạng thái chung, cập nhật ba bản trong cùng đợt bàn giao và ghi rõ phần chưa xác minh. Tài liệu repo chỉ phụ thuộc file đã track; không yêu cầu lịch sử chat hoặc file trên máy cũ.
 
-## Đợt sửa hiệu năng 18–19/11/2026 — chưa merge/deploy Production
+## Cập nhật 19/11/2026 — Production và đợt tối ưu tài nguyên tiếp theo
+
+Người dùng đã tự merge đợt hiệu năng trước. Fetch và đối chiếu deployment trong lượt audit 19/11 xác nhận FE `main:ea54f86`, `release:35d00c7`; BE `main:6214442`, `release:b37296d`; Admin `main:d531532`. Cả ba Production READY tại lúc audit; source được fetch lại trước đợt triển khai này. FE PR19/20, BE PR18/19 và Admin PR9 đã merge. Các ghi chú “PR mở/chưa merge” phía dưới là lịch sử đã được thay thế.
+
+Đợt tiếp theo trên `codex/landing-resource-loading` chỉ sửa runtime FE: WebP hero desktop/portrait và preload đúng route/viewport; font local có giấy phép; lazy JS/CSS cho Store/Product/Checkout/newsletter action; immutable cache cho static assets có hash. Giữ CMS đọc song song 3 collection, thiết kế, cart, consent và video guards. BE/Admin chỉ đồng bộ hai tài liệu bàn giao/setup, không sửa runtime hay migration. **Ngày 19/11, người dùng đã yêu cầu commit/push và tạo ba PR vào `main`; chưa merge/deploy Production.** Kế hoạch và bằng chứng trong FE `docs/superpowers/plans/2026-11-19-resource-loading.md`, `docs/PERFORMANCE_2026-11-19.md`.
+
+Video Production được audit vẫn là file 27,831,858 bytes; không thay file/CMS trong đợt này. Tối ưu hero/font/bundle không đồng nghĩa video dài đã nhẹ đi. Người dùng tiếp tục tự chuẩn bị clip ngắn trước upload. CMS image derivatives, aggregate API và prerendering chưa triển khai. Header cache thật cần kiểm tra trên Preview sau PR; Vite preview local không áp dụng `vercel.json`.
+
+## Lịch sử đợt sửa hiệu năng 18–19/11/2026 — đã merge theo snapshot phía trên
 
 Cả ba repo ở `codex/landing-load-performance`, baseline FE `73b3260`, Admin `30c38f7`, BE `12ea71e`. Đã giảm request CMS 5→3, cache media có giới hạn sau kiểm tra Published/Ready, ETag revalidation, preload gần section/nav intent và giữ player. Admin bỏ mốc cắt; người dùng cắt clip ngoài Admin, landing lặp toàn file, kể cả bản ghi cũ. **Cần thay clip dài trước rollout FE nếu không muốn phát toàn file cũ.** Không có migration/cloud mutation. Chi tiết và kết quả 40 FE/34 Admin/59 DB tests trong [báo cáo hiệu năng](PERFORMANCE_2026-11-18.md); mục Git/deployment cũ bên dưới là lịch sử, không mô tả deployment của đợt này.
 

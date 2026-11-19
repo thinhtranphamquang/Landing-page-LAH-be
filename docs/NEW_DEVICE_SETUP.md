@@ -14,7 +14,9 @@ git clone https://github.com/thinhtranphamquang/Landing-page-LAH-admin.git
 git clone https://github.com/thinhtranphamquang/Landing-page-LAH-be.git
 ```
 
-Các PR tài liệu 08/11 đã merge. Để dùng nhánh Production, chọn FE/BE `release`, Admin `main`. Đợt hiệu năng 18–19/11 nằm trên `codex/landing-load-performance`, PR vào `main` theo lựa chọn người dùng; trước khi PR merge, checkout nhánh này trong cả ba repo để review/test đồng bộ. FE/BE cần PR tiếp theo `main → release` mới đưa thay đổi lên Production; Admin merge `main` sẽ kích hoạt Production.
+Các PR tài liệu 08/11 và đợt hiệu năng 18–19/11 đã merge. Snapshot kiểm tra 19/11: Production FE `release:35d00c7`, BE `release:b37296d`, Admin `main:d531532`. Luôn fetch và đối chiếu mới; không reset về SHA lịch sử. FE/BE tiếp tục quy trình PR vào main rồi main → release; Admin main là Production.
+
+Đợt tài nguyên tiếp theo dùng nhánh `codex/landing-resource-loading`: runtime chỉ FE; BE/Admin chỉ đồng bộ docs. Ngày 19/11 người dùng yêu cầu commit/push và ba PR vào main; xem liên kết và trạng thái bàn giao ở `PROJECT_HANDOFF.md`, fetch đúng nhánh để review trước khi merge. FE có WebP và WOFF2 đã chuẩn bị; build bình thường chỉ cần `npm ci` và `npm run build`, không cần Python hay gọi Google Fonts. Chỉ khi tái tạo tài sản mới xem FE `scripts/README.md`. API URL local cho nội dung/media phải là URL tuyệt đối có `/api`; client hiện dùng URL này để resolve media Published.
 
 ```sh
 git -C Landing-page-LAH-fe fetch origin
@@ -75,6 +77,8 @@ FE chưa có npm test script. PowerShell, trong repo FE, chạy các test đã t
 ```powershell
 $lahTestFiles = @(Get-ChildItem src -Recurse -Filter *.test.js | ForEach-Object { $_.FullName })
 node --test $lahTestFiles
+# Nhánh tài nguyên 19/11: sau npm run build, kiểm tra artifact/hints/licenses.
+node --test scripts/resource-build.test.js
 ```
 
 Backend integration tests, Docker Desktop phải sẵn sàng:
