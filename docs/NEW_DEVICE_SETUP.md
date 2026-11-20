@@ -16,7 +16,7 @@ git clone https://github.com/thinhtranphamquang/Landing-page-LAH-be.git
 
 Các PR tài liệu 08/11 và đợt hiệu năng 18–19/11 đã merge. Snapshot kiểm tra 19/11: Production FE `release:35d00c7`, BE `release:b37296d`, Admin `main:d531532`. Luôn fetch và đối chiếu mới; không reset về SHA lịch sử. FE/BE tiếp tục quy trình PR vào main rồi main → release; Admin main là Production.
 
-Đợt tài nguyên tiếp theo dùng nhánh `codex/landing-resource-loading`: runtime chỉ FE; BE/Admin chỉ đồng bộ docs. Ngày 19/11 người dùng yêu cầu commit/push và ba PR vào main; xem liên kết và trạng thái bàn giao ở `PROJECT_HANDOFF.md`, fetch đúng nhánh để review trước khi merge. FE có WebP và WOFF2 đã chuẩn bị; build bình thường chỉ cần `npm ci` và `npm run build`, không cần Python hay gọi Google Fonts. Chỉ khi tái tạo tài sản mới xem FE `scripts/README.md`. API URL local cho nội dung/media phải là URL tuyệt đối có `/api`; client hiện dùng URL này để resolve media Published.
+Đợt tài nguyên tiếp theo dùng nhánh `codex/landing-resource-loading`: runtime chỉ FE; BE/Admin chỉ đồng bộ docs. FE #21, BE #20, Admin #10 đã được người dùng merge ngày 19/11; Git mới xác nhận FE main 463f1fa/release a27bc24, BE main 6e203dd/release 8e7b27a, Admin main 1dbe4b6. Chỉ tài liệu/bằng chứng Preview bổ sung còn trên nhánh này để mở PR tiếp theo; xem `PROJECT_HANDOFF.md` và danh sách PR đang mở. FE có WebP và WOFF2 đã chuẩn bị; build bình thường chỉ cần `npm ci` và `npm run build`, không cần Python hay gọi Google Fonts. Chỉ khi tái tạo tài sản mới xem FE `scripts/README.md`. API URL local cho nội dung/media phải là URL tuyệt đối có `/api`; client hiện dùng URL này để resolve media Published.
 
 ```sh
 git -C Landing-page-LAH-fe fetch origin

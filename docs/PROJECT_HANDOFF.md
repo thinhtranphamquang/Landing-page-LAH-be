@@ -8,9 +8,23 @@ File này và `NEW_DEVICE_SETUP.md` có bản giống nhau trong cả ba repo đ
 
 Người dùng đã tự merge đợt hiệu năng trước. Fetch và đối chiếu deployment trong lượt audit 19/11 xác nhận FE `main:ea54f86`, `release:35d00c7`; BE `main:6214442`, `release:b37296d`; Admin `main:d531532`. Cả ba Production READY tại lúc audit; source được fetch lại trước đợt triển khai này. FE PR19/20, BE PR18/19 và Admin PR9 đã merge. Các ghi chú “PR mở/chưa merge” phía dưới là lịch sử đã được thay thế.
 
-Đợt tiếp theo trên `codex/landing-resource-loading` chỉ sửa runtime FE: WebP hero desktop/portrait và preload đúng route/viewport; font local có giấy phép; lazy JS/CSS cho Store/Product/Checkout/newsletter action; immutable cache cho static assets có hash. Giữ CMS đọc song song 3 collection, thiết kế, cart, consent và video guards. BE/Admin chỉ đồng bộ hai tài liệu bàn giao/setup, không sửa runtime hay migration. **Ngày 19/11, người dùng đã yêu cầu commit/push và tạo ba PR vào `main`; chưa merge/deploy Production.** Kế hoạch và bằng chứng trong FE `docs/superpowers/plans/2026-11-19-resource-loading.md`, `docs/PERFORMANCE_2026-11-19.md`.
+Đợt tiếp theo trên `codex/landing-resource-loading` chỉ sửa runtime FE: WebP hero desktop/portrait và preload đúng route/viewport; font local có giấy phép; lazy JS/CSS cho Store/Product/Checkout/newsletter action; immutable cache cho static assets có hash. Giữ CMS đọc song song 3 collection, thiết kế, cart, consent và video guards. BE/Admin chỉ đồng bộ hai tài liệu bàn giao/setup, không sửa runtime hay migration. **Đã commit/push; người dùng đã merge FE #21, BE #20, Admin #10 trong lượt bàn giao ngày 19/11.** Kế hoạch và bằng chứng trong FE `docs/superpowers/plans/2026-11-19-resource-loading.md`, `docs/PERFORMANCE_2026-11-19.md`.
 
 Video Production được audit vẫn là file 27,831,858 bytes; không thay file/CMS trong đợt này. Tối ưu hero/font/bundle không đồng nghĩa video dài đã nhẹ đi. Người dùng tiếp tục tự chuẩn bị clip ngắn trước upload. CMS image derivatives, aggregate API và prerendering chưa triển khai. Header cache thật cần kiểm tra trên Preview sau PR; Vite preview local không áp dụng `vercel.json`.
+
+### PR tài nguyên đã được người dùng merge
+
+| Repo | Commit nội dung ban đầu | PR vào main |
+| --- | --- | --- |
+| FE | `bae561f744bb7252cf215fec9de4606e5c07a100` | [FE #21](https://github.com/thinhtranphamquang/Landing-page-LAH-fe/pull/21) |
+| BE | `8737bf185e98a9d2670aa6d4c8347cf965264e68` | [BE #20](https://github.com/thinhtranphamquang/Landing-page-LAH-be/pull/20) |
+| Admin | `227e637fd5255046091f81ee30260a6866f2e23b` | [Admin #10](https://github.com/thinhtranphamquang/Landing-page-LAH-admin/pull/10) |
+
+Ba PR từ `codex/landing-resource-loading` vào `main` đã được tài khoản `thinhtranphamquang` merge trong khi lượt kiểm tra/bàn giao vẫn chạy. Git xác nhận FE main `463f1fa`, release `a27bc24`; BE main `6e203dd`, release `8e7b27a`; Admin main `1dbe4b6`. Các SHA release này là bằng chứng Git, không thay thế kiểm tra deployment Production. Commit bàn giao sau các commit nội dung trên chỉ cập nhật tài liệu và bằng chứng HTTP Preview; phần tài liệu này được đưa vào PR bổ sung riêng, không đưa lại thay đổi runtime. Kiểm chứng trước commit: FE build + 43/43 Node tests; BE/Admin docs-only kiểm tra diff, đường dẫn/lệnh, hai file chung và credential patterns. Review độc lập và browser/A-B ở FE report ngày 19/11. Kiểm tra checks tại HEAD mới nhất trước merge; không xem build success là nghiệm thu nội dung live.
+
+FE Preview của commit runtime `bae561f` đã kiểm tra HTTP: JS/CSS/WOFF2/WebP có hash 200 + immutable một năm, HTML/deep links 200 + revalidate, asset thiếu 404 text/plain thay vì HTML. Bằng chứng trong FE `docs/reports/PREVIEW_RESOURCE_HEADERS_2026-11-19.json`; không thay thế nghiệm thu điện thoại thật hoặc Production.
+
+Người dùng tiếp tục review/merge PR tài liệu bổ sung bằng **Create a merge commit**. Các PR bổ sung dùng cùng nhánh `codex/landing-resource-loading` vào `main`; xem danh sách PR đang mở của từng repo để lấy HEAD mới nhất. FE/BE vẫn giữ quy trình main → release riêng; Admin main là Production. Không có migration hoặc yêu cầu đổi CMS; trợ lý không merge, bật auto-merge hay deploy Production thủ công.
 
 ## Lịch sử đợt sửa hiệu năng 18–19/11/2026 — đã merge theo snapshot phía trên
 
