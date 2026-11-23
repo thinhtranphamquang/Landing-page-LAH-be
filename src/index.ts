@@ -16,6 +16,8 @@ import { newsletterRouter, adminNewsletterRouter } from "./routes/newsletter.rou
 import { checkoutRouter } from "./routes/checkout.route";
 import { vietqrRouter } from "./routes/vietqr.route";
 import { downloadRouter } from "./routes/download.route";
+import { adminOrdersRouter } from "./routes/adminOrders.route";
+import { adminStoreFilesRouter } from "./routes/adminStoreFiles.route";
 import { startFulfillmentWorker } from "./services/orderFulfillment.service";
 import { startNewsletterWorker } from "./services/newsletterWorker.service";
 
@@ -36,6 +38,8 @@ app.use("/api/payments", paymentRouter);
 app.use("/api/checkout", checkoutRouter);
 app.use("/api/vietqr", vietqrRouter);
 app.use("/api/downloads", downloadRouter);
+app.use("/api/admin/orders", adminOrdersRouter);
+app.use("/api/admin/store-files", adminStoreFilesRouter);
 app.use("/api/admin/media", adminMediaRouter);
 app.use("/api/media", publicMediaRouter);
 app.use("/api/admin/video-media", adminVideoMediaRouter);
