@@ -10,7 +10,7 @@ Repo này chỉ phụ trách Express/TypeScript, API/auth, Knex/PostgreSQL, medi
 
 ## Quy tắc bắt buộc
 
-- Kiểm tra status/HEAD/diff trước; fetch khi đối chiếu remote. Giữ thay đổi người dùng, không reset/clean/stash để làm sạch baseline. Nhánh mới `codex/`; stage explicit file đúng phạm vi. Không tự merge/deploy/ghi Production từ checklist.
+- Kiểm tra status/HEAD/diff trước; fetch khi đối chiếu remote. Giữ thay đổi người dùng, không reset/clean/stash để làm sạch baseline. Nhánh mới `claude/` (nhánh cũ trước 23/11 dùng `codex/`); stage explicit file đúng phạm vi. Không tự merge/deploy/ghi Production từ checklist.
 - Giữ TypeScript strict và noEmitOnError, không đưa scaffold `legacy/` trở lại runtime.
 - Mọi route ghi quản trị giữ `requireAdmin`, xác minh Supabase và `app_metadata.role=admin`. Không tin user_metadata/email/client flag hoặc trả thành công khi auth unavailable.
 - Public CMS chỉ Published; draft và media không được lộ. Lỗi DB/Auth/Storage phải được báo đúng, không sample fallback.
