@@ -16,7 +16,7 @@ git clone https://github.com/thinhtranphamquang/Landing-page-LAH-be.git
 
 Các PR tài liệu 08/11 và đợt hiệu năng 18–19/11 đã merge. Snapshot kiểm tra 19/11: Production FE `release:35d00c7`, BE `release:b37296d`, Admin `main:d531532`. Luôn fetch và đối chiếu mới; không reset về SHA lịch sử. FE/BE tiếp tục quy trình PR vào main rồi main → release; Admin main là Production.
 
-Đợt tài nguyên tiếp theo dùng nhánh `codex/landing-resource-loading`: runtime chỉ FE; BE/Admin chỉ đồng bộ docs. FE #21, BE #20, Admin #10 đã được người dùng merge ngày 19/11; Git mới xác nhận FE main 463f1fa/release a27bc24, BE main 6e203dd/release 8e7b27a, Admin main 1dbe4b6. Ngày 20/11 người dùng merge tiếp PR tài liệu bổ sung (FE #23, BE #22, Admin #11) và main → release (FE #24, BE #23); fetch 23/11: FE main d08531e/release a3e1223, BE main 1f53ea6/release 9282231, Admin main ca85d56. Nhánh này đã nằm trọn trong main; tạo nhánh `codex/` mới từ `origin/main` cho việc tiếp theo. Xem `PROJECT_HANDOFF.md` mục 23/11. FE có WebP và WOFF2 đã chuẩn bị; build bình thường chỉ cần `npm ci` và `npm run build`, không cần Python hay gọi Google Fonts. Chỉ khi tái tạo tài sản mới xem FE `scripts/README.md`. API URL local cho nội dung/media phải là URL tuyệt đối có `/api`; client hiện dùng URL này để resolve media Published.
+Đợt tài nguyên tiếp theo dùng nhánh `codex/landing-resource-loading`: runtime chỉ FE; BE/Admin chỉ đồng bộ docs. FE #21, BE #20, Admin #10 đã được người dùng merge ngày 19/11; Git mới xác nhận FE main 463f1fa/release a27bc24, BE main 6e203dd/release 8e7b27a, Admin main 1dbe4b6. Ngày 20/11 người dùng merge tiếp PR tài liệu bổ sung (FE #23, BE #22, Admin #11) và main → release (FE #24, BE #23); fetch 23/11: FE main d08531e/release a3e1223, BE main 1f53ea6/release 9282231, Admin main ca85d56. Nhánh này đã nằm trọn trong main; tạo nhánh `claude/` mới từ `origin/main` cho việc tiếp theo. Xem `PROJECT_HANDOFF.md` mục 23/11. FE có WebP và WOFF2 đã chuẩn bị; build bình thường chỉ cần `npm ci` và `npm run build`, không cần Python hay gọi Google Fonts. Chỉ khi tái tạo tài sản mới xem FE `scripts/README.md`. API URL local cho nội dung/media phải là URL tuyệt đối có `/api`; client hiện dùng URL này để resolve media Published.
 
 ```sh
 git -C Landing-page-LAH-fe fetch origin
@@ -27,7 +27,7 @@ git -C Landing-page-LAH-admin switch main
 git -C Landing-page-LAH-be switch release
 ```
 
-Các lệnh switch dành cho clone mới, sạch. Với thư mục đã có công việc, kiểm tra `git status --short --branch` và diff trước; không reset/clean/stash để ép đồng bộ. Tạo nhánh công việc mới tiền tố `codex/` từ baseline đã chọn, không làm trực tiếp trên Production branch.
+Các lệnh switch dành cho clone mới, sạch. Với thư mục đã có công việc, kiểm tra `git status --short --branch` và diff trước; không reset/clean/stash để ép đồng bộ. Tạo nhánh công việc mới tiền tố `claude/` (từ 23/11; nhánh cũ dùng `codex/`) từ baseline đã chọn, không làm trực tiếp trên Production branch.
 
 Mỗi repo có `AGENTS.md`, `PROJECT_CONTEXT.md`, bản bàn giao và hướng dẫn này. Mở thư mục repo cần làm hoặc cả thư mục cha, yêu cầu Codex đọc rõ từng `AGENTS.md` liên quan. Không giả định hướng dẫn nằm trên Git root của repo con sẽ tự được nạp. Các skill/CLI/plugin từng có trên máy cũ là hỗ trợ tùy chọn; kiểm tra khả dụng trước khi dùng, không yêu cầu API key nếu kết nối đã hoạt động.
 
