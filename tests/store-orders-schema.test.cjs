@@ -33,9 +33,9 @@ test('store order tables are private and constrained', {skip: process.env.LAH_DB
     assert.equal((await client.query("SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='product' AND column_name LIKE 'digital%'")).rowCount, 0);
 
     const order = (code, extra = {}) => client.query(`INSERT INTO public.store_order
-      (id, order_code, status, customer_email, customer_name, total, idempotency_key, status_token_hash, transfer_content, expires_at)
-      VALUES ($1,$2,$3,'fan@example.com','Fan',$4,$5,'h',$2,now()+interval '15 minutes') RETURNING id`,
-      [crypto.randomUUID(), code, extra.status || 'PENDING_PAYMENT', extra.total ?? 1000, crypto.randomUUID()]);
+      (id, order_code, status, customer_email, customer_name, total, status_token_hash, transfer_content, expires_at)
+      VALUES ($1,$2,$3,'fan@example.com','Fan',$4,$5,$2,now()+interval '15 minutes') RETURNING id`,
+      [crypto.randomUUID(), code, extra.status || 'PENDING_PAYMENT', extra.total ?? 1000, crypto.randomBytes(32).toString('hex')]);
     const savepoint = async (fn, code) => {
       await client.query('SAVEPOINT s');
       await assert.rejects(fn, {code}); await client.query('ROLLBACK TO SAVEPOINT s');

@@ -1,0 +1,113 @@
+import { createHash, randomBytes, randomUUID } from 'crypto';
+import db from '../utils/db.util';
+import { CartError, CartInput, priceCart } from './checkoutPricing.service';
+import { createVietqrClient, readVietqrConfig, VietqrClient, VietqrConfig } from './vietqr.client';
+import { transition } from './orderState';
+
+export const ORDER_TTL_MS = 15 * 60_000;
+const CODE_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+export class OrderError extends Error {
+  constructor(public code: 'QR_UNAVAILABLE' | 'ORDER_IN_PROGRESS') { super(code); }
+}
+
+export type PublicOrder = {
+  orderId: string; orderCode: string; amount: number; currency: 'VND'; status: string; qrCode: string | null;
+  bank: { bankCode: string | null; bankName: string | null; bankAccount: string | null; accountName: string | null };
+  transferContent: string; expiresAt: string;
+};
+
+export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+
+export function newOrderCode(): string {
+  const bytes = randomBytes(10);
+  return 'LAH' + Array.from(bytes, b => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
+}
+
+// One client per configuration keeps VietQR's token cache warm across requests.
+let cachedClient: { key: string; client: VietqrClient } | null = null;
+export function defaultVietqrClient(config: VietqrConfig | null = readVietqrConfig()): VietqrClient | null {
+  if (!config) return null;
+  const key = JSON.stringify(config);
+  if (cachedClient?.key !== key) cachedClient = { key, client: createVietqrClient(config) };
+  return cachedClient.client;
+}
+
+export function checkoutEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.CHECKOUT_ENABLED === 'true' && readVietqrConfig(env) !== null;
+}
+
+type OrderRow = Record<string, any>;
+export function toPublicOrder(row: OrderRow): PublicOrder {
+  return {
+    orderId: row.id, orderCode: row.order_code, amount: Number(row.total), currency: 'VND', status: row.status, qrCode: row.qr_code ?? null,
+    bank: { bankCode: row.bank_code ?? null, bankName: row.bank_name ?? null, bankAccount: row.bank_account ?? null, accountName: row.account_name ?? null },
+    transferContent: row.transfer_content, expiresAt: new Date(row.expires_at).toISOString(),
+  };
+}
+
+export async function createOrder(
+  input: { items: CartInput; customer: { email: string; fullName: string } }, idempotencyKey: string,
+  client: VietqrClient,
+): Promise<{ created: boolean; order: PublicOrder }> {
+  const tokenHash = hashToken(idempotencyKey);
+  const inserted = await db.transaction(async trx => {
+    const cart = await priceCart(input.items, trx);
+    if (cart.requiresShipping) throw new CartError('PHYSICAL_NOT_SUPPORTED');
+    if (cart.subtotal <= 0) throw new CartError('FREE_ORDER_NOT_SUPPORTED');
+    const id = randomUUID();
+    const code = newOrderCode();
+    const rows = await trx('store_order').insert({
+      id, order_code: code, status: 'PENDING_PAYMENT', customer_email: input.customer.email.toLowerCase(),
+      customer_name: input.customer.fullName.trim(), total: cart.subtotal, status_token_hash: tokenHash, transfer_content: code,
+      expires_at: new Date(Date.now() + ORDER_TTL_MS),
+    }).onConflict('status_token_hash').ignore().returning('id');
+    if (!rows.length) return null; // Same Idempotency-Key already created an order.
+    await trx('store_order_item').insert(cart.items.map(item => ({
+      order_id: id, product_id: item.id, title: item.title, unit_price: item.price, quantity: item.quantity, line_total: item.lineTotal,
+    })));
+    return { id, code, total: cart.subtotal };
+  });
+
+  if (!inserted) {
+    const existing = await db('store_order').where({ status_token_hash: tokenHash }).first();
+    if (existing.status === 'PAYMENT_INIT_FAILED') throw new OrderError('QR_UNAVAILABLE');
+    if (existing.status === 'PENDING_PAYMENT' && !existing.qr_code) throw new OrderError('ORDER_IN_PROGRESS');
+    return { created: false, order: toPublicOrder(existing) };
+  }
+
+  // Network call happens after commit, never inside the DB transaction.
+  try {
+    const qr = await client.generateQr({ orderCode: inserted.code, amount: inserted.total, content: inserted.code });
+    const [row] = await db('store_order').where({ id: inserted.id, status: 'PENDING_PAYMENT' }).update({
+      qr_code: qr.qrCode, qr_link: qr.qrLink, vietqr_transaction_ref_id: qr.transactionRefId, bank_code: qr.bankCode,
+      bank_name: qr.bankName, bank_account: qr.bankAccount, account_name: qr.userBankName, updated_at: new Date(),
+    }).returning('*');
+    return { created: true, order: toPublicOrder(row) };
+  } catch (error) {
+    transition('PENDING_PAYMENT', 'PAYMENT_INIT_FAILED');
+    const code = (error as { code?: string }).code ?? 'UNKNOWN';
+    await db('store_order').where({ id: inserted.id, status: 'PENDING_PAYMENT' })
+      .update({ status: 'PAYMENT_INIT_FAILED', review_reason: `VIETQR_${code}`.slice(0, 64), updated_at: new Date() });
+    console.error(JSON.stringify({ event: 'vietqr_generate_failed', code }));
+    throw new OrderError('QR_UNAVAILABLE');
+  }
+}
+
+export async function findOrderForToken(orderId: string, token: string): Promise<OrderRow | null> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orderId) || !token || token.length > 100) return null;
+  return (await db('store_order').where({ id: orderId, status_token_hash: hashToken(token) }).first()) ?? null;
+}
+
+// Lazily expires unpaid orders; no cron needed.
+export async function expireIfDue(row: OrderRow): Promise<OrderRow> {
+  if (row.status !== 'PENDING_PAYMENT' || new Date(row.expires_at).getTime() > Date.now()) return row;
+  transition('PENDING_PAYMENT', 'EXPIRED');
+  const [updated] = await db('store_order').where({ id: row.id, status: 'PENDING_PAYMENT' })
+    .update({ status: 'EXPIRED', updated_at: new Date() }).returning('*');
+  return updated ?? (await db('store_order').where({ id: row.id }).first());
+}
+
+export function publicStatus(row: OrderRow) {
+  return { status: row.status, expiresAt: new Date(row.expires_at).toISOString(), paidAt: row.paid_at ? new Date(row.paid_at).toISOString() : null };
+}

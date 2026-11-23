@@ -20,7 +20,9 @@ export function readVietqrConfig(env: NodeJS.ProcessEnv = process.env): VietqrCo
     bankCode: env.VIETQR_BANK_CODE || '', bankAccount: env.VIETQR_BANK_ACCOUNT || '', accountName: env.VIETQR_ACCOUNT_NAME || '',
   };
   if (Object.values(config).some(value => !value)) return null;
-  if (!/^https:\/\/[^/]+\/[A-Za-z0-9/_-]*$/.test(config.apiBase) || !PLAIN.test(config.accountName) || !/^[0-9]{4,30}$/.test(config.bankAccount)) return null;
+  // Plain http only for a local stand-in outside production (tests); VietQR itself is always https.
+  const localHttp = env.NODE_ENV !== 'production' && /^http:\/\/(127\.0\.0\.1|localhost):[0-9]+\//.test(config.apiBase + '/');
+  if (!(localHttp || /^https:\/\/[^/]+\/[A-Za-z0-9/_-]*$/.test(config.apiBase)) ||!PLAIN.test(config.accountName) || !/^[0-9]{4,30}$/.test(config.bankAccount)) return null;
   return config;
 }
 

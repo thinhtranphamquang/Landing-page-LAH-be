@@ -7,8 +7,8 @@ CREATE TABLE IF NOT EXISTS public.store_order (
   customer_name text NOT NULL CHECK (length(customer_name) BETWEEN 1 AND 120),
   total bigint NOT NULL CHECK (total > 0),
   currency text NOT NULL DEFAULT 'VND' CHECK (currency = 'VND'),
-  idempotency_key uuid NOT NULL UNIQUE,
-  status_token_hash text NOT NULL,
+  -- sha256 of the client's Idempotency-Key, which doubles as the order status token.
+  status_token_hash text NOT NULL UNIQUE CHECK (status_token_hash ~ '^[a-f0-9]{64}$'),
   transfer_content text NOT NULL,
   qr_code text,
   qr_link text,
