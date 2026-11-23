@@ -4,6 +4,7 @@ import { CartError, CartInput, priceCart } from './checkoutPricing.service';
 import { createVietqrClient, readVietqrConfig, VietqrClient, VietqrConfig } from './vietqr.client';
 import { transition } from './orderState';
 import { recordPayment } from './paymentRecord.service';
+import { enqueueFulfillment } from './orderFulfillmentQueue.service';
 
 export const ORDER_TTL_MS = 15 * 60_000;
 const CODE_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -132,10 +133,11 @@ export async function reconcileOrder(orderId: string, client: Pick<VietqrClient,
   }
   for (const paid of rows.filter(r => r.status === 1 && r.orderId === row.order_code && r.referenceNumber)) {
     const time = paid.timePaid === null ? null : new Date(paid.timePaid > 1e12 ? paid.timePaid : paid.timePaid * 1000);
-    await recordPayment({
+    const recorded = await recordPayment({
       referenceNumber: paid.referenceNumber, providerTransactionId: null, amount: paid.amount, transType: 'C', content: row.order_code,
       bankAccount: null, transactionTime: time, orderCode: row.order_code, source: 'RECONCILE',
     }, null);
+    if (recorded.emailId) await enqueueFulfillment(recorded.emailId).catch(() => console.error(JSON.stringify({ event: 'fulfillment_publish_failed' })));
   }
   return (await db('store_order').where({ id: orderId }).first()).status;
 }

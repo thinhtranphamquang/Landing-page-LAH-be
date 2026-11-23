@@ -62,12 +62,15 @@ export class EmailSendError extends Error {
   constructor(public code: string, public retryable: boolean, public retryAfterMs = 0) { super(code); }
 }
 export async function sendResendEmail(payload: EmailPayload, id: string, fetcher: typeof fetch = fetch): Promise<string> {
-  const { key } = newsletterConfig();
+  return postResendEmail(payload, newsletterConfig().key, `newsletter-confirm/${id}`, fetcher);
+}
+// Shared by newsletter and store emails; the stable idempotency key covers crash-after-accept.
+export async function postResendEmail(payload: EmailPayload, key: string, idempotencyKey: string, fetcher: typeof fetch = fetch): Promise<string> {
   let response: Response;
   try {
     response = await fetcher('https://api.resend.com/emails', {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000),
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'Idempotency-Key': `newsletter-confirm/${id}` },
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
       body: JSON.stringify(payload),
     });
   } catch { throw new EmailSendError('NETWORK_OR_TIMEOUT', true); }

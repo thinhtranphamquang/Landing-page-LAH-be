@@ -3,6 +3,7 @@ import { createHash, timingSafeEqual } from 'crypto';
 import { publicRateLimit } from '../middlewares/publicRateLimit.mdw';
 import { PARTNER_JWT_MIN_SECRET_LENGTH, signPartnerJwt } from '../utils/partnerJwt.util';
 import { requirePartnerToken, transactionSyncHandler } from '../services/vietqrWebhook.service';
+import { enqueueFulfillment } from '../services/orderFulfillmentQueue.service';
 
 // Endpoints VietQR calls on LAH. Mounted at /api/vietqr, declared to VietQR as URL Path "/api/vietqr".
 // token_generate issues LAH's Bearer token; transaction-sync records incoming payments.
@@ -45,4 +46,6 @@ vietqrRouter.post('/api/token_generate', publicRateLimit(30), (req, res) => {
 });
 
 // VietQR retries up to 10 times; keep the limit well above that per source IP.
-vietqrRouter.post('/bank/api/transaction-sync', publicRateLimit(300), requirePartnerToken, transactionSyncHandler());
+vietqrRouter.post('/bank/api/transaction-sync', publicRateLimit(300), requirePartnerToken, transactionSyncHandler({
+  afterCommit: async recorded => { if (recorded.emailId) await enqueueFulfillment(recorded.emailId); },
+}));

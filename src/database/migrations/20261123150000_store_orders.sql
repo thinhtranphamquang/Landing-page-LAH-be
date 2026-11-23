@@ -92,7 +92,8 @@ CREATE TABLE IF NOT EXISTS public.product_digital_asset (
   product_id varchar(100) PRIMARY KEY REFERENCES public.product(product_id) ON DELETE CASCADE,
   file_path text CHECK (file_path IS NULL OR file_path ~ '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.pdf$'),
   file_size bigint CHECK (file_size IS NULL OR file_size > 0),
-  youtube_url text CHECK (youtube_url IS NULL OR youtube_url ~ '^https://(www\.)?(youtube\.com|youtu\.be)/[A-Za-z0-9_?=&/.-]+$'),
+  -- No '?' in these patterns: knex raw() (test setup) treats it as a bind placeholder.
+  youtube_url text CHECK (youtube_url IS NULL OR youtube_url ~ '^https://(www\.){0,1}(youtube\.com|youtu\.be)/[^[:space:]<>"'']+$'),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
