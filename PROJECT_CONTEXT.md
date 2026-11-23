@@ -22,6 +22,7 @@ Cập nhật 19/11/2026 (source nhánh hiệu năng; các mốc cloud bên dư�
 | Store | `/api/products`, `/api/categories`; mọi product write cần admin, VND + DIGITAL/PHYSICAL, không stock/draft model giả |
 | Newsletter | Signup/confirm/unsubscribe dưới `/api/newsletter`; `/api/admin/newsletter` chỉ đọc; Resend + durable outbox |
 | Checkout | `/api/checkout/quote` chỉ review giá DB; checkout/payment/IPN 503 CHECKOUT_NOT_READY |
+| VietQR partner | `POST /api/vietqr/api/token_generate` (23/11): Basic auth bằng `VIETQR_PARTNER_USERNAME/PASSWORD` → JWT HS512 300 s; 503 khi thiếu env. Chỉ phục vụ đăng ký merchant/webhook sau này, không đụng DB, không mở checkout. Kế hoạch: [VietQR](docs/superpowers/plans/2026-11-23-vietqr-payment.md) |
 
 Home/Gallery/Profile chưa có CMS endpoint; `/api/tour` chưa mount dù Admin có mapping. Không đưa scaffold route vào để giả hoàn thiện module.
 
