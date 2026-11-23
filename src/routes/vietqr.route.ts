@@ -2,9 +2,10 @@ import { Router } from 'express';
 import { createHash, timingSafeEqual } from 'crypto';
 import { publicRateLimit } from '../middlewares/publicRateLimit.mdw';
 import { PARTNER_JWT_MIN_SECRET_LENGTH, signPartnerJwt } from '../utils/partnerJwt.util';
+import { requirePartnerToken, transactionSyncHandler } from '../services/vietqrWebhook.service';
 
 // Endpoints VietQR calls on LAH. Mounted at /api/vietqr, declared to VietQR as URL Path "/api/vietqr".
-// Token issuing only: no DB access, does not open checkout.
+// token_generate issues LAH's Bearer token; transaction-sync records incoming payments.
 type PartnerConfig = { username: string; password: string; secret: string };
 
 function readPartnerConfig(env = process.env): PartnerConfig | null {
@@ -42,3 +43,6 @@ vietqrRouter.post('/api/token_generate', publicRateLimit(30), (req, res) => {
   const { token, expiresIn } = signPartnerJwt(config.secret, Math.floor(Date.now() / 1000));
   res.json({ access_token: token, token_type: 'Bearer', expires_in: expiresIn });
 });
+
+// VietQR retries up to 10 times; keep the limit well above that per source IP.
+vietqrRouter.post('/bank/api/transaction-sync', publicRateLimit(300), requirePartnerToken, transactionSyncHandler());

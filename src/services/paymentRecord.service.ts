@@ -1,0 +1,63 @@
+import { randomUUID } from 'crypto';
+import type { Knex } from 'knex';
+import db from '../utils/db.util';
+import { canTransition, OrderStatus } from './orderState';
+import { insertFulfillmentEmail } from './orderFulfillment.service';
+
+export type MatchResult = 'MATCHED' | 'AMOUNT_MISMATCH' | 'LATE' | 'ALREADY_PAID' | 'UNKNOWN_ORDER' | 'WRONG_ACCOUNT' | 'DEBIT_IGNORED';
+export type IncomingPayment = {
+  referenceNumber: string; providerTransactionId: string | null; amount: number; transType: 'C' | 'D'; content: string;
+  bankAccount: string | null; transactionTime: Date | null; orderCode: string; source: 'WEBHOOK' | 'RECONCILE';
+};
+export type RecordedPayment = { id: string; matchResult: MatchResult; orderId: string | null; emailId: string | null; duplicate: boolean };
+
+const ORDER_CODE = /LAH[0-9A-Z]{10}/;
+
+function findOrderCode(orderCode: string, content: string): string | null {
+  if (/^LAH[0-9A-Z]{10}$/.test(orderCode)) return orderCode;
+  return ORDER_CODE.exec(content.toUpperCase())?.[0] ?? null;
+}
+
+async function moveOrder(trx: Knex.Transaction, order: Record<string, any>, to: OrderStatus, extra: Record<string, unknown> = {}) {
+  if (!canTransition(order.status, to)) return;
+  await trx('store_order').where({ id: order.id }).update({ status: to, updated_at: new Date(), ...extra });
+}
+
+// Records every incoming credit exactly once (by reference number) and moves the order. Money is never dropped:
+// anything that is not a clean, on-time, exact match is stored and flagged for an admin.
+export async function recordPayment(input: IncomingPayment, expectedAccount: string | null): Promise<RecordedPayment> {
+  return db.transaction(async trx => {
+    await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', ['vietqr:' + input.referenceNumber]);
+    const existing = await trx('payment_transaction').where({ provider: 'VIETQR', reference_number: input.referenceNumber }).first();
+    if (existing) return { id: existing.id, matchResult: existing.match_result, orderId: existing.order_id, emailId: null, duplicate: true };
+
+    const code = findOrderCode(input.orderCode, input.content);
+    const order = code ? await trx('store_order').where({ order_code: code }).forUpdate().first() : null;
+    let matchResult: MatchResult;
+    if (input.transType === 'D') matchResult = 'DEBIT_IGNORED';
+    else if (expectedAccount && input.bankAccount && input.bankAccount !== expectedAccount) matchResult = 'WRONG_ACCOUNT';
+    else if (!order) matchResult = 'UNKNOWN_ORDER';
+    else if (['PAID', 'FULFILLED', 'NEEDS_REVIEW', 'REFUNDED', 'CANCELLED', 'PAYMENT_INIT_FAILED'].includes(order.status)) matchResult = 'ALREADY_PAID';
+    else if (order.status === 'EXPIRED' || new Date(order.expires_at).getTime() <= Date.now()) matchResult = 'LATE';
+    else if (Number(order.total) !== input.amount) matchResult = 'AMOUNT_MISMATCH';
+    else matchResult = 'MATCHED';
+
+    const linked = order && !['DEBIT_IGNORED', 'WRONG_ACCOUNT'].includes(matchResult) ? order.id : null;
+    const id = randomUUID();
+    await trx('payment_transaction').insert({
+      id, provider: 'VIETQR', reference_number: input.referenceNumber, provider_transaction_id: input.providerTransactionId,
+      order_id: linked, amount: input.amount, trans_type: input.transType, content: input.content.slice(0, 500),
+      bank_account_last4: input.bankAccount ? input.bankAccount.slice(-4) : null, transaction_time: input.transactionTime,
+      match_result: matchResult, source: input.source,
+    });
+
+    let emailId: string | null = null;
+    if (matchResult === 'MATCHED') {
+      await moveOrder(trx, order, 'PAID', { paid_at: new Date(), review_reason: null });
+      emailId = await insertFulfillmentEmail(trx, order.id);
+    } else if (linked && ['AMOUNT_MISMATCH', 'LATE', 'ALREADY_PAID'].includes(matchResult)) {
+      await moveOrder(trx, order, 'NEEDS_REVIEW', { review_reason: matchResult });
+    }
+    return { id, matchResult, orderId: linked, emailId, duplicate: false };
+  });
+}
