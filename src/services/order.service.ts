@@ -3,6 +3,7 @@ import db from '../utils/db.util';
 import { CartError, CartInput, priceCart } from './checkoutPricing.service';
 import { createVietqrClient, readVietqrConfig, VietqrClient, VietqrConfig } from './vietqr.client';
 import { transition } from './orderState';
+import { recordPayment } from './paymentRecord.service';
 
 export const ORDER_TTL_MS = 15 * 60_000;
 const CODE_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -110,4 +111,31 @@ export async function expireIfDue(row: OrderRow): Promise<OrderRow> {
 
 export function publicStatus(row: OrderRow) {
   return { status: row.status, expiresAt: new Date(row.expires_at).toISOString(), paidAt: row.paid_at ? new Date(row.paid_at).toISOString() : null };
+}
+
+export const RECONCILE_INTERVAL_MS = 30_000;
+
+// Asks VietQR directly when the webhook may have been missed. Throttled per order; errors leave the order unchanged.
+export async function reconcileOrder(orderId: string, client: Pick<VietqrClient, 'checkOrder'>, options: { force?: boolean } = {}): Promise<string> {
+  const row = await db('store_order').where({ id: orderId }).first();
+  if (!row) throw new Error('Order not found');
+  if (!['PENDING_PAYMENT', 'EXPIRED'].includes(row.status)) return row.status;
+  const claimed = await db('store_order').where({ id: orderId })
+    .modify(q => { if (!options.force) q.where(b => b.whereNull('last_reconciled_at').orWhere('last_reconciled_at', '<', new Date(Date.now() - RECONCILE_INTERVAL_MS))); })
+    .update({ last_reconciled_at: new Date() });
+  if (!claimed) return row.status;
+  let rows;
+  try { rows = await client.checkOrder(row.order_code); }
+  catch (error) {
+    console.error(JSON.stringify({ event: 'vietqr_check_order_failed', code: (error as { code?: string }).code ?? 'UNKNOWN' }));
+    return row.status;
+  }
+  for (const paid of rows.filter(r => r.status === 1 && r.orderId === row.order_code && r.referenceNumber)) {
+    const time = paid.timePaid === null ? null : new Date(paid.timePaid > 1e12 ? paid.timePaid : paid.timePaid * 1000);
+    await recordPayment({
+      referenceNumber: paid.referenceNumber, providerTransactionId: null, amount: paid.amount, transType: 'C', content: row.order_code,
+      bankAccount: null, transactionTime: time, orderCode: row.order_code, source: 'RECONCILE',
+    }, null);
+  }
+  return (await db('store_order').where({ id: orderId }).first()).status;
 }

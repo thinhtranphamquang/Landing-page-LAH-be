@@ -10,7 +10,7 @@ const {transition, OrderStateError} = require('../dist/services/orderState');
 const DB = process.env.LAH_DB_TEST === '1';
 
 // Local stand-in for VietQR: records requests, can be told to fail.
-const vietqr = {requests: [], fail: null, server: null};
+const vietqr = {requests: [], fail: null, server: null, checkRows: () => []};
 let server, base;
 before(async () => {
   vietqr.server = http.createServer((req, res) => {
@@ -25,6 +25,7 @@ before(async () => {
         if (vietqr.fail) { res.statusCode = 400; return res.end(JSON.stringify({status: 'FAILED', message: vietqr.fail})); }
         return res.end(JSON.stringify({bankCode: 'MB', bankName: 'MBBank', bankAccount: json.bankAccount, userBankName: json.userBankName, amount: String(json.amount), content: json.content, qrCode: 'QR:' + json.orderId, qrLink: null, transactionRefId: 'ref-' + json.orderId}));
       }
+      if (req.url === '/vqr/api/transactions/check-order') return res.end(JSON.stringify(vietqr.checkRows(json.value)));
       res.statusCode = 404; res.end('{}');
     });
   });
@@ -53,8 +54,8 @@ async function fixtures() {
 
 test('transition allows only the documented order state machine', () => {
   for (const [from, to] of [['PENDING_PAYMENT', 'PAID'], ['PENDING_PAYMENT', 'EXPIRED'], ['PENDING_PAYMENT', 'NEEDS_REVIEW'], ['PENDING_PAYMENT', 'PAYMENT_INIT_FAILED'],
-    ['EXPIRED', 'NEEDS_REVIEW'], ['PAID', 'FULFILLED'], ['NEEDS_REVIEW', 'PAID'], ['NEEDS_REVIEW', 'REFUNDED'], ['NEEDS_REVIEW', 'CANCELLED'], ['PAID', 'NEEDS_REVIEW'], ['FULFILLED', 'NEEDS_REVIEW']]) transition(from, to);
-  for (const [from, to] of [['PAID', 'PENDING_PAYMENT'], ['EXPIRED', 'PAID'], ['FULFILLED', 'PAID'], ['REFUNDED', 'PAID'], ['CANCELLED', 'NEEDS_REVIEW'], ['PAYMENT_INIT_FAILED', 'PAID'], ['PENDING_PAYMENT', 'FULFILLED']])
+    ['EXPIRED', 'NEEDS_REVIEW'], ['EXPIRED', 'PAID'], ['PAID', 'FULFILLED'], ['NEEDS_REVIEW', 'PAID'], ['NEEDS_REVIEW', 'REFUNDED'], ['NEEDS_REVIEW', 'CANCELLED'], ['PAID', 'NEEDS_REVIEW'], ['FULFILLED', 'NEEDS_REVIEW']]) transition(from, to);
+  for (const [from, to] of [['PAID', 'PENDING_PAYMENT'], ['FULFILLED', 'PAID'], ['REFUNDED', 'PAID'], ['CANCELLED', 'NEEDS_REVIEW'], ['PAYMENT_INIT_FAILED', 'PAID'], ['PENDING_PAYMENT', 'FULFILLED']])
     assert.throws(() => transition(from, to), OrderStateError, `${from}->${to}`);
 });
 
@@ -125,7 +126,7 @@ test('generateQr failure → 502 QR_UNAVAILABLE and order PAYMENT_INIT_FAILED', 
   const r = await checkout({items: [{productId: ids.pdf, quantity: 1}], customer, acceptTerms: true}, key);
   vietqr.fail = null;
   assert.equal(r.status, 502); assert.equal((await r.json()).code, 'QR_UNAVAILABLE');
-  const row = await db('store_order').orderBy('created_at', 'desc').where({customer_email: 'fan@example.com'}).first();
+  const row = await db('store_order').where({order_code: qrCalls().at(-1).body.orderId}).first();
   assert.equal(row.status, 'PAYMENT_INIT_FAILED');
   assert.equal((await checkout({items: [{productId: ids.pdf, quantity: 1}], customer, acceptTerms: true}, key)).status, 502);
 });
@@ -156,4 +157,17 @@ test('quote reports vietqr and opens checkout only for digital carts when enable
   process.env.CHECKOUT_ENABLED = 'false';
   const off = await quote([{productId: ids.pdf, quantity: 1}]);
   assert.equal(off.checkoutAvailable, false); assert.deepEqual(off.blockers, ['PAYMENT_NOT_READY']);
+});
+
+test('status poll reconciles with check-order once an order has been pending for 60s', {skip: !DB}, async () => {
+  enable(); await fixtures(); vietqr.fail = null;
+  const key = crypto.randomUUID();
+  const o = await (await checkout({items: [{productId: ids.pdf, quantity: 1}], customer, acceptTerms: true}, key)).json();
+  vietqr.checkRows = code => code === o.orderCode ? [{orderId: code, referenceNumber: 'FT-poll-' + code, amount: o.amount, status: 1, timePaid: Math.floor(Date.now() / 1000)}] : [];
+  const poll = async () => (await (await fetch(`${base}/checkout/orders/${o.orderId}?token=${key}`)).json()).status;
+  assert.equal(await poll(), 'PENDING_PAYMENT'); // younger than 60s: no VietQR call
+  assert.equal(vietqr.requests.filter(r => r.path.endsWith('check-order') && r.body.value === o.orderCode).length, 0);
+  await db('store_order').where({id: o.orderId}).update({created_at: new Date(Date.now() - 61_000)});
+  assert.equal(await poll(), 'PAID');
+  vietqr.checkRows = () => [];
 });

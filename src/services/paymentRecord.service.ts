@@ -38,7 +38,8 @@ export async function recordPayment(input: IncomingPayment, expectedAccount: str
     else if (expectedAccount && input.bankAccount && input.bankAccount !== expectedAccount) matchResult = 'WRONG_ACCOUNT';
     else if (!order) matchResult = 'UNKNOWN_ORDER';
     else if (['PAID', 'FULFILLED', 'NEEDS_REVIEW', 'REFUNDED', 'CANCELLED', 'PAYMENT_INIT_FAILED'].includes(order.status)) matchResult = 'ALREADY_PAID';
-    else if (order.status === 'EXPIRED' || new Date(order.expires_at).getTime() <= Date.now()) matchResult = 'LATE';
+    // Lateness uses the bank's transaction time when known, so a payment made just before expiry still counts.
+    else if ((input.transactionTime?.getTime() ?? Date.now()) > new Date(order.expires_at).getTime()) matchResult = 'LATE';
     else if (Number(order.total) !== input.amount) matchResult = 'AMOUNT_MISMATCH';
     else matchResult = 'MATCHED';
 

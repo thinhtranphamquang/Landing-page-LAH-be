@@ -2,7 +2,8 @@ import { Router, RequestHandler } from 'express';
 import Ajv from 'ajv';
 import { publicRateLimit } from '../middlewares/publicRateLimit.mdw';
 import { CartError, priceCart } from '../services/checkoutPricing.service';
-import { checkoutEnabled, createOrder, defaultVietqrClient, expireIfDue, findOrderForToken, OrderError, publicStatus } from '../services/order.service';
+import db from '../utils/db.util';
+import { checkoutEnabled, createOrder, defaultVietqrClient, expireIfDue, findOrderForToken, OrderError, publicStatus, reconcileOrder } from '../services/order.service';
 
 const itemsSchema = { type: 'array', minItems: 1, maxItems: 20, items: { type: 'object', additionalProperties: false, required: ['productId', 'quantity'], properties: {
   productId: { type: 'string', pattern: '^[a-z0-9-]{1,100}$' }, quantity: { type: 'integer', minimum: 1, maximum: 99 },
@@ -70,6 +71,13 @@ checkoutRouter.get('/orders/:orderId', publicRateLimit(120), async (req, res) =>
   try {
     const row = await findOrderForToken(req.params.orderId, typeof req.query.token === 'string' ? req.query.token : '');
     if (!row) { res.status(404).json({ code: 'ORDER_NOT_FOUND' }); return; }
-    res.json(publicStatus(await expireIfDue(row)));
+    let current = row;
+    // Webhook may have been missed: after 60s, ask VietQR directly (throttled per order inside reconcileOrder).
+    const client = defaultVietqrClient();
+    if (client && ['PENDING_PAYMENT', 'EXPIRED'].includes(row.status) && Date.now() - new Date(row.created_at).getTime() > 60_000) {
+      await reconcileOrder(row.id, client);
+      current = await db('store_order').where({ id: row.id }).first();
+    }
+    res.json(publicStatus(await expireIfDue(current)));
   } catch { res.status(503).json({ code: 'STATUS_UNAVAILABLE' }); }
 });

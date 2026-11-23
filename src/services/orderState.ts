@@ -4,7 +4,7 @@ export type OrderStatus = 'PENDING_PAYMENT' | 'PAYMENT_INIT_FAILED' | 'EXPIRED' 
 const ALLOWED: Record<OrderStatus, OrderStatus[]> = {
   PENDING_PAYMENT: ['PAID', 'EXPIRED', 'NEEDS_REVIEW', 'PAYMENT_INIT_FAILED'],
   PAYMENT_INIT_FAILED: [],
-  EXPIRED: ['NEEDS_REVIEW'],
+  EXPIRED: ['PAID', 'NEEDS_REVIEW'], // PAID only when the bank time shows payment before expiry
   PAID: ['FULFILLED', 'NEEDS_REVIEW'],
   FULFILLED: ['NEEDS_REVIEW'],
   NEEDS_REVIEW: ['PAID', 'REFUNDED', 'CANCELLED'],

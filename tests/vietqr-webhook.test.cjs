@@ -80,7 +80,7 @@ test('amount mismatch and late payment go to NEEDS_REVIEW and still return 200',
   await ok(await sync(ta));
   assert.equal(await match(ta.referencenumber), 'AMOUNT_MISMATCH');
   let s = await state(a.id); assert.equal(s.status, 'NEEDS_REVIEW'); assert.equal(s.review_reason, 'AMOUNT_MISMATCH'); assert.equal(await emails(a.id), 0);
-  for (const extra of [{status: 'EXPIRED'}, {expires_at: new Date(Date.now() - 1000)}]) {
+  for (const extra of [{status: 'EXPIRED', expires_at: new Date(Date.now() - 1000)}, {expires_at: new Date(Date.now() - 1000)}]) {
     const b = await order(extra), tb = tx(b);
     await ok(await sync(tb));
     assert.equal(await match(tb.referencenumber), 'LATE');
