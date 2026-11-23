@@ -1,8 +1,23 @@
 # LAH — Bàn giao hiện trạng liên repo
 
-Cập nhật **19/11/2026**, Asia/Bangkok (UTC+7). Đây là snapshot đã đối chiếu source/Git và bằng chứng triển khai ghi dưới đây; không phải trạng thái cloud trực tiếp. Đọc cùng `../AGENTS.md`, `../PROJECT_CONTEXT.md` và `NEW_DEVICE_SETUP.md`.
+Cập nhật **23/11/2026**, Asia/Bangkok (UTC+7). Đây là snapshot đã đối chiếu source/Git và bằng chứng triển khai ghi dưới đây; không phải trạng thái cloud trực tiếp. Đọc cùng `../AGENTS.md`, `../PROJECT_CONTEXT.md` và `NEW_DEVICE_SETUP.md`.
 
 File này và `NEW_DEVICE_SETUP.md` có bản giống nhau trong cả ba repo để clone một repo vẫn có context chung. Khi thay đổi contract/trạng thái chung, cập nhật ba bản trong cùng đợt bàn giao và ghi rõ phần chưa xác minh. Tài liệu repo chỉ phụ thuộc file đã track; không yêu cầu lịch sử chat hoặc file trên máy cũ.
+
+## Cập nhật 23/11/2026 — trạng thái Git sau khi merge đợt tài nguyên
+
+Fetch ngày 23/11 xác nhận người dùng đã merge toàn bộ đợt tối ưu tài nguyên và PR tài liệu bổ sung; các ghi chú “PR tài liệu bổ sung chờ merge” trong mục 19/11 bên dưới đã được thay thế.
+
+| Repo | PR vào main (20/11) | main | PR main → release (20/11) | Production branch |
+| --- | --- | --- | --- | --- |
+| FE | [FE #23](https://github.com/thinhtranphamquang/Landing-page-LAH-fe/pull/23) | `d08531e` | [FE #24](https://github.com/thinhtranphamquang/Landing-page-LAH-fe/pull/24) | `release:a3e1223` |
+| BE | [BE #22](https://github.com/thinhtranphamquang/Landing-page-LAH-be/pull/22) | `1f53ea6` | [BE #23](https://github.com/thinhtranphamquang/Landing-page-LAH-be/pull/23) | `release:9282231` |
+| Admin | [Admin #11](https://github.com/thinhtranphamquang/Landing-page-LAH-admin/pull/11) | `ca85d56` | — (Admin main là Production) | `main:ca85d56` |
+
+- FE và BE: tree `release` trùng `main` tại thời điểm fetch, nên Production branch đã chứa đợt tài nguyên (runtime chỉ FE) và tài liệu 19/11.
+- Admin: nhánh `release` cũ (`11e38bd`, 30/06) không phải Production Branch; không dùng làm bằng chứng.
+- Nhánh `codex/landing-resource-loading` đã nằm trọn trong `main` ở cả ba repo; không còn việc mở trên nhánh này.
+- Đây là bằng chứng Git. Trạng thái Vercel deployment READY của các SHA trên, header cache trên Production, điện thoại thật và live upload video **chưa được kiểm tra** trong lượt 23/11. Không có thay đổi runtime, migration, cloud hay CMS trong lượt này; chỉ cập nhật hai tài liệu chung.
 
 ## Cập nhật 19/11/2026 — Production và đợt tối ưu tài nguyên tiếp theo
 
