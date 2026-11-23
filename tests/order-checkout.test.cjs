@@ -171,3 +171,24 @@ test('status poll reconciles with check-order once an order has been pending for
   assert.equal(await poll(), 'PAID');
   vietqr.checkRows = () => [];
 });
+
+test('FE checkout client contract: submitCheckout + getOrderStatus work against the real API', {skip: !DB}, async () => {
+  const {pathToFileURL} = require('node:url'); const path = require('node:path');
+  const {createCheckoutApi} = await import(pathToFileURL(path.resolve('../Landing-page-LAH-fe/src/services/checkoutApiCore.js')).href);
+  enable(); await fixtures(); vietqr.fail = null;
+  // Minimal axios-shaped adapter over fetch.
+  const call = async (method, url, body, config = {}) => {
+    const q = config.params ? '?' + new URLSearchParams(config.params) : '';
+    const r = await fetch(base + url + q, {method, headers: {'Content-Type': 'application/json', ...(config.headers || {})}, body: body === undefined ? undefined : JSON.stringify(body)});
+    const data = await r.json();
+    if (!r.ok) throw {response: {status: r.status, data}};
+    return {status: r.status, data};
+  };
+  const api = createCheckoutApi({post: (u, b, c) => call('POST', u, b, c), get: (u, c) => call('GET', u, undefined, c)});
+  const key = crypto.randomUUID();
+  const created = await api.submitCheckout({items: [{id: ids.pdf, quantity: 1, price: 1}], customer: {email: 'fe@example.com', fullName: 'FE'}, idempotencyKey: key});
+  assert.equal(created.ok, true, JSON.stringify(created));
+  assert.deepEqual(await api.getOrderStatus(created.order.orderId, key), {ok: true, status: 'PENDING_PAYMENT', expiresAt: created.order.expiresAt, paidAt: null});
+  const physical = await api.submitCheckout({items: [{id: ids.book, quantity: 1}], customer: {email: 'fe@example.com', fullName: 'FE'}, idempotencyKey: crypto.randomUUID()});
+  assert.equal(physical.code, 'PHYSICAL_NOT_SUPPORTED');
+});
