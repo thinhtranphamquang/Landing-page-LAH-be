@@ -12,6 +12,20 @@ export type IncomingPayment = {
 export type RecordedPayment = { id: string; matchResult: MatchResult; orderId: string | null; emailId: string | null; duplicate: boolean };
 
 const ORDER_CODE = /LAH[0-9A-Z]{10}/;
+const CLOCK_SKEW_MS = 5 * 60_000;
+
+// VietQR does not document the unit: accept seconds or milliseconds; non-positive means unknown.
+export function bankTimeToDate(value: unknown): Date | null {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return new Date(n > 1e12 ? n : n * 1000);
+}
+
+// Bank time is trusted only when plausible for this order; otherwise the receive time is used, which can only make a payment later.
+function paidAtFor(order: Record<string, any>, time: Date | null): number {
+  const now = Date.now(), raw = time?.getTime();
+  return raw !== undefined && raw >= new Date(order.created_at).getTime() - CLOCK_SKEW_MS && raw <= now + CLOCK_SKEW_MS ? raw : now;
+}
 
 function findOrderCode(orderCode: string, content: string): string | null {
   if (/^LAH[0-9A-Z]{10}$/.test(orderCode)) return orderCode;
@@ -39,7 +53,7 @@ export async function recordPayment(input: IncomingPayment, expectedAccount: str
     else if (!order) matchResult = 'UNKNOWN_ORDER';
     else if (['PAID', 'FULFILLED', 'NEEDS_REVIEW', 'REFUNDED', 'CANCELLED', 'PAYMENT_INIT_FAILED'].includes(order.status)) matchResult = 'ALREADY_PAID';
     // Lateness uses the bank's transaction time when known, so a payment made just before expiry still counts.
-    else if ((input.transactionTime?.getTime() ?? Date.now()) > new Date(order.expires_at).getTime()) matchResult = 'LATE';
+    else if (paidAtFor(order, input.transactionTime) > new Date(order.expires_at).getTime()) matchResult = 'LATE';
     else if (Number(order.total) !== input.amount) matchResult = 'AMOUNT_MISMATCH';
     else matchResult = 'MATCHED';
 

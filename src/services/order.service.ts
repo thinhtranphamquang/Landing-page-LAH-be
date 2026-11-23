@@ -3,10 +3,12 @@ import db from '../utils/db.util';
 import { CartError, CartInput, priceCart } from './checkoutPricing.service';
 import { createVietqrClient, readVietqrConfig, VietqrClient, VietqrConfig } from './vietqr.client';
 import { transition } from './orderState';
-import { recordPayment } from './paymentRecord.service';
+import { bankTimeToDate, recordPayment } from './paymentRecord.service';
 import { enqueueFulfillment } from './orderFulfillmentQueue.service';
 
 export const ORDER_TTL_MS = 15 * 60_000;
+export const MAX_ORDER_TOTAL = 99_999_999; // VietQR amount cap (VND)
+const QR_STALE_MS = 60_000; // longer than the worst-case token+generate path (4 x 8s)
 const CODE_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 export class OrderError extends Error {
@@ -57,6 +59,7 @@ export async function createOrder(
     const cart = await priceCart(input.items, trx);
     if (cart.requiresShipping) throw new CartError('PHYSICAL_NOT_SUPPORTED');
     if (cart.subtotal <= 0) throw new CartError('FREE_ORDER_NOT_SUPPORTED');
+    if (cart.subtotal > MAX_ORDER_TOTAL) throw new CartError('AMOUNT_TOO_LARGE');
     const id = randomUUID();
     const code = newOrderCode();
     const rows = await trx('store_order').insert({
@@ -74,7 +77,15 @@ export async function createOrder(
   if (!inserted) {
     const existing = await db('store_order').where({ status_token_hash: tokenHash }).first();
     if (existing.status === 'PAYMENT_INIT_FAILED') throw new OrderError('QR_UNAVAILABLE');
-    if (existing.status === 'PENDING_PAYMENT' && !existing.qr_code) throw new OrderError('ORDER_IN_PROGRESS');
+    if (existing.status === 'PENDING_PAYMENT' && !existing.qr_code) {
+      // The creating request died between insert and QR update: fail it so the customer can retry with a new key.
+      if (Date.now() - new Date(existing.created_at).getTime() > QR_STALE_MS) {
+        await db('store_order').where({ id: existing.id, status: 'PENDING_PAYMENT' }).whereNull('qr_code')
+          .update({ status: 'PAYMENT_INIT_FAILED', review_reason: 'QR_NOT_CREATED', updated_at: new Date() });
+        throw new OrderError('QR_UNAVAILABLE');
+      }
+      throw new OrderError('ORDER_IN_PROGRESS');
+    }
     return { created: false, order: toPublicOrder(existing) };
   }
 
@@ -131,8 +142,8 @@ export async function reconcileOrder(orderId: string, client: Pick<VietqrClient,
     console.error(JSON.stringify({ event: 'vietqr_check_order_failed', code: (error as { code?: string }).code ?? 'UNKNOWN' }));
     return row.status;
   }
-  for (const paid of rows.filter(r => r.status === 1 && r.orderId === row.order_code && r.referenceNumber)) {
-    const time = paid.timePaid === null ? null : new Date(paid.timePaid > 1e12 ? paid.timePaid : paid.timePaid * 1000);
+  for (const paid of rows.filter(r => r.status === 1 && r.orderId === row.order_code && r.referenceNumber && Number.isSafeInteger(r.amount) && r.amount > 0)) {
+    const time = bankTimeToDate(paid.timePaid);
     const recorded = await recordPayment({
       referenceNumber: paid.referenceNumber, providerTransactionId: null, amount: paid.amount, transType: 'C', content: row.order_code,
       bankAccount: null, transactionTime: time, orderCode: row.order_code, source: 'RECONCILE',

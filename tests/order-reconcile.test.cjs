@@ -79,3 +79,9 @@ test('check-order rows for other orders or with wrong amount are not matched as 
   const w = await order();
   assert.equal(await reconcileOrder(w.id, client(paid('FT-R7-' + w.code, 1000))), 'NEEDS_REVIEW');
 });
+
+test('fix: malformed check-order rows (missing/invalid amount) are ignored without throwing', DB, async () => {
+  const o = await order();
+  const c = client(code => [{orderId: code, referenceNumber: 'FT-nan-' + code, amount: NaN, status: 1, timePaid: null}, {orderId: code, referenceNumber: '', amount: 50000, status: 1, timePaid: null}]);
+  assert.equal(await reconcileOrder(o.id, c), 'PENDING_PAYMENT');
+});

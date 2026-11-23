@@ -192,3 +192,33 @@ test('FE checkout client contract: submitCheckout + getOrderStatus work against 
   const physical = await api.submitCheckout({items: [{id: ids.book, quantity: 1}], customer: {email: 'fe@example.com', fullName: 'FE'}, idempotencyKey: crypto.randomUUID()});
   assert.equal(physical.code, 'PHYSICAL_NOT_SUPPORTED');
 });
+
+test('fix: stale PENDING order without QR is failed after 60s and returns QR_UNAVAILABLE', {skip: !DB}, async () => {
+  enable(); await fixtures();
+  const key = crypto.randomUUID(), code = require('../dist/services/order.service').newOrderCode();
+  await db('store_order').insert({id: crypto.randomUUID(), order_code: code, status: 'PENDING_PAYMENT', customer_email: 'fan@example.com', customer_name: 'Fan', total: 1000,
+    status_token_hash: crypto.createHash('sha256').update(key).digest('hex'), transfer_content: code, expires_at: new Date(Date.now() + 600_000), created_at: new Date(Date.now() - 61_000)});
+  const r = await checkout({items: [{productId: ids.pdf, quantity: 1}], customer, acceptTerms: true}, key);
+  assert.equal(r.status, 502); assert.equal((await r.json()).code, 'QR_UNAVAILABLE');
+  assert.equal((await db('store_order').where({order_code: code}).first()).status, 'PAYMENT_INIT_FAILED');
+});
+
+test('fix: expiring order is reconciled with VietQR once before being marked EXPIRED', {skip: !DB}, async () => {
+  enable(); await fixtures(); vietqr.fail = null;
+  const key = crypto.randomUUID();
+  const o = await (await checkout({items: [{productId: ids.pdf, quantity: 1}], customer, acceptTerms: true}, key)).json();
+  await db('store_order').where({id: o.orderId}).update({expires_at: new Date(Date.now() - 5_000), last_reconciled_at: new Date()});
+  vietqr.checkRows = code => code === o.orderCode ? [{orderId: code, referenceNumber: 'FT-exp-' + code, amount: o.amount, status: 1, timePaid: Math.floor((Date.now() - 20_000) / 1000)}] : [];
+  const r = await fetch(`${base}/checkout/orders/${o.orderId}?token=${key}`);
+  vietqr.checkRows = () => [];
+  assert.equal((await r.json()).status, 'PAID');
+});
+
+test('fix: order total above the VietQR cap is rejected before creating an order', {skip: !DB}, async () => {
+  enable(); await fixtures();
+  await db('product').insert({product_id: ids.pdf + '-big', category_id: 'music', title: 'Big', type: 'PDF', delivery_type: 'DIGITAL', price: 99999999, status: 'AVAILABLE', ships_on: 'Email', image_url: '/c.png', availability_note: 'Now', description: ['x'], href: '/store'}).onConflict('product_id').ignore();
+  const before = qrCalls().length;
+  const r = await checkout({items: [{productId: ids.pdf + '-big', quantity: 2}], customer, acceptTerms: true});
+  assert.equal(r.status, 409); assert.equal((await r.json()).code, 'AMOUNT_TOO_LARGE');
+  assert.equal(qrCalls().length, before);
+});

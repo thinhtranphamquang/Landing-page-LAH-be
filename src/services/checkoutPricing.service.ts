@@ -6,7 +6,7 @@ export type PricedItem = { id: string; title: string; type: string; deliveryType
 export type PricedCart = { items: PricedItem[]; subtotal: number; requiresShipping: boolean; requiresDigitalDelivery: boolean };
 
 export class CartError extends Error {
-  constructor(public code: 'CART_CHANGED' | 'PHYSICAL_NOT_SUPPORTED' | 'FREE_ORDER_NOT_SUPPORTED', public unavailableIds: string[] = []) { super(code); }
+  constructor(public code: 'CART_CHANGED' | 'PHYSICAL_NOT_SUPPORTED' | 'FREE_ORDER_NOT_SUPPORTED' | 'AMOUNT_TOO_LARGE', public unavailableIds: string[] = []) { super(code); }
 }
 
 // Server-authoritative prices; the client never supplies amounts.

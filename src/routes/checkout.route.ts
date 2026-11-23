@@ -3,6 +3,7 @@ import Ajv from 'ajv';
 import { publicRateLimit } from '../middlewares/publicRateLimit.mdw';
 import { CartError, priceCart } from '../services/checkoutPricing.service';
 import db from '../utils/db.util';
+import { republishStaleFulfillment } from '../services/orderFulfillmentQueue.service';
 import { checkoutEnabled, createOrder, defaultVietqrClient, expireIfDue, findOrderForToken, OrderError, publicStatus, reconcileOrder } from '../services/order.service';
 
 const itemsSchema = { type: 'array', minItems: 1, maxItems: 20, items: { type: 'object', additionalProperties: false, required: ['productId', 'quantity'], properties: {
@@ -32,7 +33,7 @@ checkoutRouter.post('/quote', publicRateLimit(60), async (req, res) => {
   if (!validQuote(req.body) || hasDuplicates(req.body.items)) { res.status(400).json({ code: 'INVALID_CART', message: 'Invalid cart items' }); return; }
   try {
     const cart = await priceCart(req.body.items);
-    const blockers = checkoutEnabled() ? (cart.requiresShipping ? ['PHYSICAL_NOT_SUPPORTED'] : cart.subtotal <= 0 ? ['FREE_ORDER_NOT_SUPPORTED'] : []) : ['PAYMENT_NOT_READY'];
+    const blockers = checkoutEnabled() ? (cart.requiresShipping ? ['PHYSICAL_NOT_SUPPORTED'] : cart.subtotal <= 0 ? ['FREE_ORDER_NOT_SUPPORTED'] : cart.subtotal > 99_999_999 ? ['AMOUNT_TOO_LARGE'] : []) : ['PAYMENT_NOT_READY'];
     res.json({ currency: 'VND', items: cart.items, subtotal: cart.subtotal, shippingFee: cart.requiresShipping ? null : 0, total: cart.requiresShipping ? null : cart.subtotal,
       requiresShipping: cart.requiresShipping, shippingCountry: cart.requiresShipping ? 'VN' : null, requiresDigitalDelivery: cart.requiresDigitalDelivery,
       paymentMethod: 'vietqr', checkoutAvailable: blockers.length === 0, blockers });
@@ -55,7 +56,7 @@ checkoutRouter.post('/', publicRateLimit(30), async (req, res) => {
   } catch (error) {
     if (error instanceof CartError) {
       if (error.code === 'CART_CHANGED') res.status(409).json({ code: error.code, unavailableIds: error.unavailableIds, message: CART_CHANGED_MESSAGE });
-      else res.status(409).json({ code: error.code, message: error.code === 'PHYSICAL_NOT_SUPPORTED' ? 'Only digital products can be bought online right now.' : 'This order has no amount to pay.' });
+      else res.status(409).json({ code: error.code, message: error.code === 'PHYSICAL_NOT_SUPPORTED' ? 'Only digital products can be bought online right now.' : error.code === 'AMOUNT_TOO_LARGE' ? 'This order is above the VietQR payment limit. Please split it into smaller orders.' : 'This order has no amount to pay.' });
       return;
     }
     if (error instanceof OrderError) {
@@ -74,10 +75,14 @@ checkoutRouter.get('/orders/:orderId', publicRateLimit(120), async (req, res) =>
     let current = row;
     // Webhook may have been missed: after 60s, ask VietQR directly (throttled per order inside reconcileOrder).
     const client = defaultVietqrClient();
-    if (client && ['PENDING_PAYMENT', 'EXPIRED'].includes(row.status) && Date.now() - new Date(row.created_at).getTime() > 60_000) {
-      await reconcileOrder(row.id, client);
+    const expiring = row.status === 'PENDING_PAYMENT' && new Date(row.expires_at).getTime() <= Date.now();
+    if (client && (expiring || (['PENDING_PAYMENT', 'EXPIRED'].includes(row.status) && Date.now() - new Date(row.created_at).getTime() > 60_000))) {
+      // Always ask VietQR once before declaring an order expired: the webhook may be late or lost.
+      await reconcileOrder(row.id, client, { force: expiring });
       current = await db('store_order').where({ id: row.id }).first();
     }
+    // While the customer waits on a paid order, repair a lost queue message (no sweeper runs on Vercel between crons).
+    if (current.status === 'PAID') await republishStaleFulfillment(current.id).catch(() => {});
     res.json(publicStatus(await expireIfDue(current)));
   } catch { res.status(503).json({ code: 'STATUS_UNAVAILABLE' }); }
 });

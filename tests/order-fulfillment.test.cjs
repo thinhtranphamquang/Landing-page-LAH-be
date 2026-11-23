@@ -148,3 +148,33 @@ test('queue consumer retries orphan messages briefly, ignores bad ids, dispatche
   await consumeFulfillment({emailId: o.emailId}, new Date(), async (_send, id) => { seen.push(id); await db('store_order_email').where({id}).update({status: 'Sent'}); return 'sent'; });
   assert.deepEqual(seen, [o.emailId]);
 });
+
+test('fix: fulfillment sweep requires CRON_SECRET and dispatches pending jobs', DB, async () => {
+  const sweep = (auth) => fetch(`${base}/api/internal/fulfillment-sweep`, {headers: auth ? {Authorization: auth} : {}});
+  delete process.env.CRON_SECRET;
+  assert.equal((await sweep('Bearer x')).status, 503);
+  process.env.CRON_SECRET = 'cron-secret-test-only-1234567890';
+  assert.equal((await sweep()).status, 401);
+  assert.equal((await sweep('Bearer wrong')).status, 401);
+  const {sweepFulfillment} = require('../dist/services/orderFulfillmentQueue.service');
+  const o = await paidOrder(); const sent = [];
+  const result = await sweepFulfillment(async (_send, id) => { if (sent.length) return 'idle'; sent.push(id); await db('store_order_email').where({id: o.emailId}).update({status: 'Sent'}); return 'sent'; }, 5);
+  assert.deepEqual(result, {sent: 1, other: 0}); assert.equal(sent.length, 1);
+  // Authorized call with email config removed: the sweep can never reach Resend from tests.
+  const key = process.env.RESEND_API_KEY; delete process.env.RESEND_API_KEY;
+  try {
+    const r = await sweep('Bearer cron-secret-test-only-1234567890');
+    const body = await r.json();
+    assert.ok([200, 503].includes(r.status)); assert.notEqual(body.code, 'UNAUTHORIZED'); assert.notEqual(body.code, 'CRON_NOT_CONFIGURED');
+  } finally { process.env.RESEND_API_KEY = key; }
+});
+
+test('fix: stale pending fulfillment for a paid order is re-published, fresh ones are not', DB, async () => {
+  const {republishStaleFulfillment} = require('../dist/services/orderFulfillmentQueue.service');
+  const o = await paidOrder(); const published = [];
+  await republishStaleFulfillment(o.id, async id => published.push(id));
+  assert.deepEqual(published, []);
+  await db('store_order_email').where({id: o.emailId}).update({created_at: new Date(Date.now() - 3 * 60_000)});
+  await republishStaleFulfillment(o.id, async id => published.push(id));
+  assert.deepEqual(published, [o.emailId]);
+});

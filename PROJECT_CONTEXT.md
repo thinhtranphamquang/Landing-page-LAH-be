@@ -21,8 +21,12 @@ Cập nhật 19/11/2026 (source nhánh hiệu năng; các mốc cloud bên dư�
 | Video | `/api/admin/video-media/uploads`, complete/private preview; public `/api/video-media/:name` kiểm tra Ready + Published trước signed redirect |
 | Store | `/api/products`, `/api/categories`; mọi product write cần admin, VND + DIGITAL/PHYSICAL, không stock/draft model giả |
 | Newsletter | Signup/confirm/unsubscribe dưới `/api/newsletter`; `/api/admin/newsletter` chỉ đọc; Resend + durable outbox |
-| Checkout | `/api/checkout/quote` chỉ review giá DB; checkout/payment/IPN 503 CHECKOUT_NOT_READY |
-| VietQR partner | `POST /api/vietqr/api/token_generate` (23/11): Basic auth bằng `VIETQR_PARTNER_USERNAME/PASSWORD` → JWT HS512 300 s; 503 khi thiếu env. Chỉ phục vụ đăng ký merchant/webhook sau này, không đụng DB, không mở checkout. Kế hoạch: [VietQR](docs/superpowers/plans/2026-11-23-vietqr-payment.md) |
+| Checkout (VietQR, 23/11, nhánh `codex/vietqr-checkout`) | `/api/checkout/quote` tính giá DB; `POST /api/checkout` (Idempotency-Key) tạo đơn digital-only + QR VietQR; `GET /api/checkout/orders/:id?token=` trạng thái (tự đối soát check-order sau 60 s). Vẫn 503 `CHECKOUT_NOT_READY` trừ khi `CHECKOUT_ENABLED=true` **và** đủ `VIETQR_*`. MoMo scaffold vẫn trả 503 (xoá ở Task 9) |
+| VietQR partner | `POST /api/vietqr/api/token_generate` (Basic → JWT HS512 300 s, đã lên Production 23/11) và `POST /api/vietqr/bank/api/transaction-sync` (Bearer JWT; idempotent theo `referencenumber`; mọi giao dịch được ghi, lệch → `NEEDS_REVIEW`) |
+| Giao hàng số | Outbox `store_order_email` (Vercel Queue `lah-store-fulfillment` / worker Node), link `GET /api/downloads/:token` 30 ngày, 5 lượt, ký URL 60 s bucket riêng tư `lah-store-files` bằng `SUPABASE_SERVICE_ROLE_KEY` (chỉ BE) |
+| Admin đơn hàng | `/api/admin/orders` (danh sách, chi tiết, reconcile, resend-email, resolve), `/api/admin/orders/transactions`, `/api/admin/store-files` (upload PDF ký URL, gắn PDF/YouTube cho sản phẩm) — đều `requireAdmin` |
+
+Chưa áp dụng cloud: migration `20261123150000_store_orders.sql` (runner `scripts/store-orders-migrate.cjs`, chỉ chạy khi người dùng duyệt), bucket `lah-store-files` (tạo qua Storage API: private, 50 MB, `application/pdf`), env `CHECKOUT_ENABLED`, `VIETQR_*`, `PUBLIC_API_URL`, `SUPABASE_SERVICE_ROLE_KEY`. Kế hoạch và ledger quyết định: [VietQR](docs/superpowers/plans/2026-11-23-vietqr-payment.md).
 
 Home/Gallery/Profile chưa có CMS endpoint; `/api/tour` chưa mount dù Admin có mapping. Không đưa scaffold route vào để giả hoàn thiện module.
 

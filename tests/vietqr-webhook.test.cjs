@@ -112,3 +112,15 @@ test('response never echoes bank account, content or token', {skip: !DB}, async 
   const text = await (await sync(tx(o), auth)).text();
   for (const secret of [ACCOUNT, o.code, auth.slice(7)]) assert.equal(text.includes(secret), false);
 });
+
+test('fix: transactiontime in seconds or zero is normalized; implausible times fall back to receive time', {skip: !DB}, async () => {
+  // Late payment into an expired order must stay LATE whatever unit VietQR uses.
+  for (const transactiontime of [Math.floor(Date.now() / 1000), 0, 1000]) {
+    const o = await order({status: 'EXPIRED', expires_at: new Date(Date.now() - 60_000), created_at: new Date(Date.now() - 20 * 60_000)}), t = tx(o, {transactiontime});
+    await ok(await sync(t));
+    assert.equal(await match(t.referencenumber), 'LATE', String(transactiontime));
+  }
+  // On-time payment reported in seconds is still MATCHED.
+  const o = await order({created_at: new Date(Date.now() - 60_000)}), t = tx(o, {transactiontime: Math.floor(Date.now() / 1000)});
+  await ok(await sync(t)); assert.equal(await match(t.referencenumber), 'MATCHED');
+});

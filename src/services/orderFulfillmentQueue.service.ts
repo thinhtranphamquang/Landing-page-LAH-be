@@ -6,9 +6,36 @@ const queue = new QueueClient({ region: 'syd1' });
 const topic = 'lah-store-fulfillment';
 
 // Called after the payment transaction commits. Standalone Node uses the DB polling worker instead.
-export async function enqueueFulfillment(emailId: string) {
+const PUBLISH_TIMEOUT_MS = 3000; // the webhook must answer VietQR quickly
+async function publish(emailId: string, idempotencyKey: string) {
   if (!process.env.VERCEL) return;
-  await queue.send(topic, { emailId }, { idempotencyKey: emailId, retentionSeconds: 24 * 3600, delaySeconds: 2 });
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      queue.send(topic, { emailId }, { idempotencyKey, retentionSeconds: 24 * 3600, delaySeconds: 2 }),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Queue publish timeout')), PUBLISH_TIMEOUT_MS); }),
+    ]);
+  } finally { clearTimeout(timer); }
+}
+export async function enqueueFulfillment(emailId: string) { await publish(emailId, emailId); }
+
+// A paid order whose email is still Pending after 2 minutes most likely lost its queue message: publish again.
+export async function republishStaleFulfillment(orderId: string, send: (emailId: string) => Promise<unknown> = id => publish(id, `${id}:${Math.floor(Date.now() / 120_000)}`)) {
+  const now = new Date();
+  const stale = await db('store_order_email').where({ order_id: orderId, status: 'Pending' }).where('created_at', '<', new Date(now.getTime() - 120_000))
+    .andWhere(b => b.whereNull('lease_until').orWhere('lease_until', '<', now)).select('id');
+  for (const row of stale) await send(row.id);
+}
+
+// Backstop for Vercel (daily cron): drain due Pending jobs.
+export async function sweepFulfillment(dispatch: typeof dispatchFulfillmentEmail = dispatchFulfillmentEmail, max = 20) {
+  const result = { sent: 0, other: 0 };
+  for (let i = 0; i < max; i++) {
+    const outcome = await dispatch();
+    if (outcome === 'idle') break;
+    if (outcome === 'sent') result.sent++; else result.other++;
+  }
+  return result;
 }
 
 export class FulfillmentRetry extends Error {

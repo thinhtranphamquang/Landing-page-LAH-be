@@ -1,7 +1,7 @@
 import Ajv from 'ajv';
 import { RequestHandler } from 'express';
 import { PARTNER_JWT_MIN_SECRET_LENGTH, verifyPartnerJwt } from '../utils/partnerJwt.util';
-import { recordPayment, RecordedPayment } from './paymentRecord.service';
+import { bankTimeToDate, recordPayment, RecordedPayment } from './paymentRecord.service';
 
 export type VietqrSyncResponse = { error: boolean; errorReason: string | null; toastMessage: string; object: { reftransactionid: string } | null };
 const fail = (reason: string, toast: string): VietqrSyncResponse => ({ error: true, errorReason: reason, toastMessage: toast, object: null });
@@ -30,11 +30,10 @@ export function transactionSyncHandler(hooks: Hooks = {}): RequestHandler {
     if (!valid(body)) { res.status(400).json(fail('INVALID_PAYLOAD', 'Invalid transaction')); return; }
     let recorded: RecordedPayment;
     try {
-      const time = Number(body.transactiontime);
       recorded = await recordPayment({
         referenceNumber: body.referencenumber, providerTransactionId: body.transactionid || null, amount: Number(body.amount),
         transType: body.transType, content: body.content, bankAccount: body.bankaccount, orderCode: body.orderId,
-        transactionTime: time > 0 ? new Date(time) : null, source: 'WEBHOOK',
+        transactionTime: bankTimeToDate(body.transactiontime), source: 'WEBHOOK',
       }, process.env.VIETQR_BANK_ACCOUNT || null);
     } catch {
       // Not recorded: VietQR retries this error.

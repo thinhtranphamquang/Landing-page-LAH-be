@@ -17,5 +17,6 @@
       "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "lah-store-fulfillment", "retryAfterSeconds": 60 }]
     }
   },
+  "crons": [{ "path": "/api/internal/fulfillment-sweep", "schedule": "0 2 * * *" }],
   "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }]
 }
