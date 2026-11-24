@@ -90,13 +90,9 @@ export async function createOrder(
   }
 
   // Network call happens after commit, never inside the DB transaction.
+  let qr: Awaited<ReturnType<VietqrClient['generateQr']>>;
   try {
-    const qr = await client.generateQr({ orderCode: inserted.code, amount: inserted.total, content: inserted.code });
-    const [row] = await db('store_order').where({ id: inserted.id, status: 'PENDING_PAYMENT' }).update({
-      qr_code: qr.qrCode, qr_link: qr.qrLink, vietqr_transaction_ref_id: qr.transactionRefId, bank_code: qr.bankCode,
-      bank_name: qr.bankName, bank_account: qr.bankAccount, account_name: qr.userBankName, updated_at: new Date(),
-    }).returning('*');
-    return { created: true, order: toPublicOrder(row) };
+    qr = await client.generateQr({ orderCode: inserted.code, amount: inserted.total, content: inserted.code });
   } catch (error) {
     transition('PENDING_PAYMENT', 'PAYMENT_INIT_FAILED');
     const code = (error as { code?: string }).code ?? 'UNKNOWN';
@@ -105,6 +101,16 @@ export async function createOrder(
     console.error(JSON.stringify({ event: 'vietqr_generate_failed', code }));
     throw new OrderError('QR_UNAVAILABLE');
   }
+  const [row] = await db('store_order').where({ id: inserted.id, status: 'PENDING_PAYMENT' }).update({
+    qr_code: qr.qrCode, qr_link: qr.qrLink, vietqr_transaction_ref_id: qr.transactionRefId, bank_code: qr.bankCode,
+    bank_name: qr.bankName, bank_account: qr.bankAccount, account_name: qr.userBankName, updated_at: new Date(),
+  }).returning('*');
+  if (!row) {
+    // A concurrent retry already gave up on this order (60s stale rule): the customer must use the new attempt.
+    console.error(JSON.stringify({ event: 'order_superseded_during_qr' }));
+    throw new OrderError('QR_UNAVAILABLE');
+  }
+  return { created: true, order: toPublicOrder(row) };
 }
 
 export async function findOrderForToken(orderId: string, token: string): Promise<OrderRow | null> {

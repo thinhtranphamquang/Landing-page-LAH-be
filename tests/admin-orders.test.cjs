@@ -181,3 +181,12 @@ test('fix4: resend-email nudges an existing pending email instead of cancelling 
   assert.equal(rows.length, 1); assert.equal(rows[0].status, 'Pending'); assert.ok(rows[0].lease_id);
   assert.ok(new Date(rows[0].next_attempt_at) <= new Date());
 });
+
+test('nit1: accepting review on an order whose email was already sent returns it to FULFILLED', DB, async () => {
+  const o = await order({status: 'NEEDS_REVIEW', paid_at: new Date(), review_reason: 'ALREADY_PAID'});
+  await db('store_order_email').insert({id: crypto.randomUUID(), order_id: o.id, expires_at: new Date(Date.now() + 60_000), status: 'Sent', sent_at: new Date()});
+  const r = await req('POST', `/admin/orders/${o.id}/resolve`, 'admin', {to: 'PAID', note: 'Second transfer refunded'});
+  assert.equal(r.status, 200); assert.equal((await r.json()).status, 'FULFILLED');
+  const row = await db('store_order').where({id: o.id}).first();
+  assert.equal(row.status, 'FULFILLED'); assert.ok(row.fulfilled_at);
+});

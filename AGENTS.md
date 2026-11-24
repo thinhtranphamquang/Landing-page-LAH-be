@@ -17,7 +17,7 @@ Repo này chỉ phụ trách Express/TypeScript, API/auth, Knex/PostgreSQL, medi
 - Bảng mới cần grants/RLS riêng. `anon`/`authenticated` không có quyền ghi Data API. Không sửa Storage metadata trực tiếp bằng SQL, không mở public bucket hoặc policy rộng để chữa lỗi.
 - Bucket video và hai migration đã áp dụng (mapping trong handoff). Kiểm tra project/schema/history trước; không db push/reset/apply lại mù. Chỉ thay DB/cloud trong phạm vi người dùng đã yêu cầu.
 - Không in `.env`, URL DB có password, token, signed URL hay secret. Không ghi đè cấu hình đã có. Giữ TLS verify và CA; không tắt chứng chỉ để vượt lỗi. `.env` máy cũ trỏ Supabase thật; `npm start` có thể chạy email worker.
-- Checkout/MoMo/IPN đang đóng; không mở vì đã có provider/key. Giữ quote server-authoritative, không giao PDF từ redirect trình duyệt. Không gửi campaign hoặc mail thử khi chưa được yêu cầu.
+- Checkout VietQR trả 503 `CHECKOUT_NOT_READY` trừ khi `CHECKOUT_ENABLED=true` và đủ `VIETQR_*`; chỉ người dùng bật, sau khi áp migration store-orders, tạo bucket riêng tư `lah-store-files` và nghiệm thu VietQR. Không bật chỉ vì đã có key; MoMo/IPN cũ vẫn 503. Giữ quote server-authoritative, không giao PDF từ redirect trình duyệt. Không gửi campaign hoặc mail thử khi chưa được yêu cầu.
 
 ## Kiểm chứng và bàn giao
 

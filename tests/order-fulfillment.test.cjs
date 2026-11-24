@@ -205,3 +205,10 @@ test('fix2: missing email config records an error and backs off instead of throw
   assert.ok(new Date(job.next_attempt_at) > new Date()); assert.equal(s.calls.length, 0);
   assert.equal(Number((await db('store_download').where({order_id: o.id}).count().first()).count), 0);
 });
+
+test('nit2: fulfillment sweep stops when its time budget is used up', async () => {
+  const {sweepFulfillment} = require('../dist/services/orderFulfillmentQueue.service');
+  let clock = 0, calls = 0;
+  const result = await sweepFulfillment(async () => { calls++; clock += 15_000; return 'sent'; }, 20, {budgetMs: 40_000, now: () => clock});
+  assert.equal(calls, 3); assert.deepEqual(result, {sent: 3, other: 0});
+});

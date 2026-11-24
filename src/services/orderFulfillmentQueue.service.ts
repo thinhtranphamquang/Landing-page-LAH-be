@@ -29,10 +29,12 @@ export async function republishStaleFulfillment(orderId: string, send: (emailId:
   for (const row of stale) await send(row.id);
 }
 
-// Backstop for Vercel (daily cron): drain due Pending jobs.
-export async function sweepFulfillment(dispatch: typeof dispatchFulfillmentEmail = dispatchFulfillmentEmail, max = 20) {
+// Backstop for Vercel (daily cron): drain due Pending jobs, stopping before the 60s function limit.
+export async function sweepFulfillment(dispatch: typeof dispatchFulfillmentEmail = dispatchFulfillmentEmail, max = 20,
+  { budgetMs = 40_000, now = Date.now }: { budgetMs?: number; now?: () => number } = {}) {
   const result = { sent: 0, other: 0 };
-  for (let i = 0; i < max; i++) {
+  const started = now();
+  for (let i = 0; i < max && now() - started < budgetMs; i++) {
     const outcome = await dispatch();
     if (outcome === 'idle') break;
     if (outcome === 'sent') result.sent++; else result.other++;

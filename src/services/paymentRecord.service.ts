@@ -4,7 +4,7 @@ import db from '../utils/db.util';
 import { canTransition, OrderStatus } from './orderState';
 import { insertFulfillmentEmail } from './orderFulfillment.service';
 
-export type MatchResult = 'MATCHED' | 'SAME_PAYMENT' | 'AMOUNT_MISMATCH' | 'LATE' | 'ALREADY_PAID' | 'UNKNOWN_ORDER' | 'WRONG_ACCOUNT' | 'DEBIT_IGNORED';
+export type MatchResult = 'MATCHED' | 'SAME_PAYMENT' | 'AMOUNT_MISMATCH' | 'LATE' | 'ALREADY_PAID' | 'ORDER_CLOSED' | 'UNKNOWN_ORDER' | 'WRONG_ACCOUNT' | 'DEBIT_IGNORED';
 export type IncomingPayment = {
   referenceNumber: string; providerTransactionId: string | null; amount: number; transType: 'C' | 'D'; content: string;
   bankAccount: string | null; transactionTime: Date | null; orderCode: string; source: 'WEBHOOK' | 'RECONCILE';
@@ -66,7 +66,8 @@ export async function recordPayment(input: IncomingPayment, expectedAccount: str
     else if (expectedAccount && input.bankAccount && input.bankAccount !== expectedAccount) matchResult = 'WRONG_ACCOUNT';
     else if (!order) matchResult = 'UNKNOWN_ORDER';
     else if (['PAID', 'FULFILLED'].includes(order.status) && await isSamePaymentFromOtherSource(trx, order.id, input)) matchResult = 'SAME_PAYMENT';
-    else if (['PAID', 'FULFILLED', 'NEEDS_REVIEW', 'REFUNDED', 'CANCELLED', 'PAYMENT_INIT_FAILED'].includes(order.status)) matchResult = 'ALREADY_PAID';
+    else if (['REFUNDED', 'CANCELLED', 'PAYMENT_INIT_FAILED'].includes(order.status)) matchResult = 'ORDER_CLOSED'; // money for an order that can no longer be paid
+    else if (['PAID', 'FULFILLED', 'NEEDS_REVIEW'].includes(order.status)) matchResult = 'ALREADY_PAID';
     // Lateness uses the bank's transaction time when known, so a payment made just before expiry still counts.
     else if (paidAtFor(order, input.transactionTime) > new Date(order.expires_at).getTime()) matchResult = 'LATE';
     else if (Number(order.total) !== input.amount) matchResult = 'AMOUNT_MISMATCH';

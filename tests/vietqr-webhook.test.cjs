@@ -124,3 +124,12 @@ test('fix: transactiontime in seconds or zero is normalized; implausible times f
   const o = await order({created_at: new Date(Date.now() - 60_000)}), t = tx(o, {transactiontime: Math.floor(Date.now() / 1000)});
   await ok(await sync(t)); assert.equal(await match(t.referencenumber), 'MATCHED');
 });
+
+test('nit3: money paid into a cancelled, refunded or failed order is recorded as ORDER_CLOSED', {skip: !DB}, async () => {
+  for (const status of ['CANCELLED', 'REFUNDED', 'PAYMENT_INIT_FAILED']) {
+    const o = await order({status}), t = tx(o);
+    await ok(await sync(t));
+    assert.equal(await match(t.referencenumber), 'ORDER_CLOSED', status);
+    assert.equal((await state(o.id)).status, status);
+  }
+});

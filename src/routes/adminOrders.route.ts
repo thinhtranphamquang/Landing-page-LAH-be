@@ -108,14 +108,21 @@ adminOrdersRouter.post('/:id/resolve', async (req, res) => {
       if (!order) return { code: 404 };
       if (order.status !== 'NEEDS_REVIEW' || !canTransition(order.status, to)) return { code: 409 };
       const reason = `${to} by ${res.locals.adminUser.email}: ${note}`.slice(0, 600);
-      await trx('store_order').where({ id: order.id }).update({ status: to, review_reason: reason, updated_at: new Date(), ...(to === 'PAID' && !order.paid_at ? { paid_at: new Date() } : {}) });
+      // Accepting payment for an order whose products were already emailed puts it back to FULFILLED, not PAID.
+      const delivered = to === 'PAID' && !!await trx('store_order_email').where({ order_id: order.id, status: 'Sent' }).first();
+      const status = delivered ? 'FULFILLED' : to;
+      await trx('store_order').where({ id: order.id }).update({
+        status, review_reason: reason, updated_at: new Date(),
+        ...(to === 'PAID' && !order.paid_at ? { paid_at: new Date() } : {}),
+        ...(delivered && !order.fulfilled_at ? { fulfilled_at: new Date() } : {}),
+      });
       let emailId: string | null = null;
-      if (to === 'PAID' && !await trx('store_order_email').where({ order_id: order.id }).whereIn('status', ['Sent', 'Pending']).first()) emailId = await insertFulfillmentEmail(trx, order.id);
-      return { code: 200, emailId };
+      if (to === 'PAID' && !delivered && !await trx('store_order_email').where({ order_id: order.id, status: 'Pending' }).first()) emailId = await insertFulfillmentEmail(trx, order.id);
+      return { code: 200, emailId, status };
     });
     if (result.code === 404) { res.status(404).json({ code: 'ORDER_NOT_FOUND' }); return; }
     if (result.code === 409) { res.status(409).json({ code: 'INVALID_TRANSITION', message: 'Chỉ xử lý đơn đang ở trạng thái Cần kiểm tra.' }); return; }
     if (result.emailId) await enqueueFulfillment(result.emailId).catch(() => {});
-    res.json({ status: to });
+    res.json({ status: result.status });
   } catch { res.status(503).json({ code: 'ORDERS_UNAVAILABLE' }); }
 });

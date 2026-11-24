@@ -7,7 +7,7 @@ const ALLOWED: Record<OrderStatus, OrderStatus[]> = {
   EXPIRED: ['PAID', 'NEEDS_REVIEW'], // PAID only when the bank time shows payment before expiry
   PAID: ['FULFILLED', 'NEEDS_REVIEW'],
   FULFILLED: ['NEEDS_REVIEW'],
-  NEEDS_REVIEW: ['PAID', 'REFUNDED', 'CANCELLED'],
+  NEEDS_REVIEW: ['PAID', 'FULFILLED', 'REFUNDED', 'CANCELLED'], // FULFILLED: accepted after delivery already happened
   REFUNDED: [],
   CANCELLED: [],
 };

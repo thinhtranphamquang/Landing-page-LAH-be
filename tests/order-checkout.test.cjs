@@ -222,3 +222,18 @@ test('fix: order total above the VietQR cap is rejected before creating an order
   assert.equal(r.status, 409); assert.equal((await r.json()).code, 'AMOUNT_TOO_LARGE');
   assert.equal(qrCalls().length, before);
 });
+
+test('nit4: an order superseded while its QR was being created fails cleanly, not as a VietQR error', {skip: !DB}, async () => {
+  enable(); await fixtures();
+  const {createOrder} = require('../dist/services/order.service');
+  const errors = []; const original = console.error; console.error = m => errors.push(String(m));
+  try {
+    const client = {generateQr: async ({orderCode}) => {
+      await db('store_order').where({order_code: orderCode}).update({status: 'PAYMENT_INIT_FAILED', review_reason: 'QR_NOT_CREATED'});
+      return {qrCode: 'QR', qrLink: null, bankCode: 'MB', bankName: 'MB', bankAccount: '0123456789', userBankName: 'LEE ANH HUY', transactionRefId: null};
+    }};
+    await assert.rejects(createOrder({items: [{productId: ids.pdf, quantity: 1}], customer}, crypto.randomUUID(), client), {code: 'QR_UNAVAILABLE'});
+  } finally { console.error = original; }
+  assert.ok(errors.some(e => e.includes('order_superseded_during_qr')), errors.join('|'));
+  assert.equal(errors.some(e => e.includes('vietqr_generate_failed')), false);
+});
