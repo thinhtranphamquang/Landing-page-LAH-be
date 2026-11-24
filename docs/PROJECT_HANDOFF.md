@@ -1,8 +1,24 @@
 # LAH — Bàn giao hiện trạng liên repo
 
-Cập nhật **23/11/2026**, Asia/Bangkok (UTC+7). Đây là snapshot đã đối chiếu source/Git và bằng chứng triển khai ghi dưới đây; không phải trạng thái cloud trực tiếp. Đọc cùng `../AGENTS.md`, `../PROJECT_CONTEXT.md` và `NEW_DEVICE_SETUP.md`.
+Cập nhật **24/11/2026**, Asia/Bangkok (UTC+7). Đây là snapshot đã đối chiếu source/Git và bằng chứng triển khai ghi dưới đây; không phải trạng thái cloud trực tiếp. Đọc cùng `../AGENTS.md`, `../PROJECT_CONTEXT.md` và `NEW_DEVICE_SETUP.md`.
 
 File này và `NEW_DEVICE_SETUP.md` có bản giống nhau trong cả ba repo để clone một repo vẫn có context chung. Khi thay đổi contract/trạng thái chung, cập nhật ba bản trong cùng đợt bàn giao và ghi rõ phần chưa xác minh. Tài liệu repo chỉ phụ thuộc file đã track; không yêu cầu lịch sử chat hoặc file trên máy cũ.
+
+## Cập nhật 24/11/2026 — VietQR checkout (PR mở, chưa merge)
+
+Quyết định 23/11: thanh toán chuyển từ MoMo sang **VietQR** (tài khoản MB), Store **chỉ bán sản phẩm số**, giao PDF qua email sau khi xác nhận tiền. Kế hoạch, ledger quyết định và lỗi nhỏ còn lại: BE `docs/superpowers/plans/2026-11-23-vietqr-payment.md` và `...-ledger.md`.
+
+| Repo | Đã lên Production | PR đang mở (nhánh `codex/vietqr-checkout` → `main`) |
+| --- | --- | --- |
+| BE | Task 0 `POST /api/vietqr/api/token_generate` (BE #26 → main, #27 → `release:2e493a9`), env `VIETQR_PARTNER_*` đã đặt, trả 401 khi thiếu Basic auth | [BE #28](https://github.com/thinhtranphamquang/Landing-page-LAH-be/pull/28): đơn hàng, webhook `transaction-sync`, đối soát `check-order`, outbox email + link tải, Admin API, cron dọn email |
+| FE | — | [FE #29](https://github.com/thinhtranphamquang/Landing-page-LAH-fe/pull/29): form khách, QR VietQR (`qrcode@1.5.4`), poll trạng thái |
+| Admin | — | [Admin #13](https://github.com/thinhtranphamquang/Landing-page-LAH-admin/pull/13): trang Đơn hàng, file PDF/YouTube cho sản phẩm số |
+
+- **Vẫn đóng**: `POST /api/checkout` trả 503 `CHECKOUT_NOT_READY` tới khi BE có `CHECKOUT_ENABLED=true` **và** đủ `VIETQR_*`. Chỉ người dùng bật.
+- **Chưa làm trên cloud**: migration `20261123150000_store_orders.sql` (runner `scripts/store-orders-migrate.cjs`, chạy khi được duyệt), bucket private `lah-store-files` (50 MB, `application/pdf`), env `VIETQR_API_BASE/USERNAME/PASSWORD/BANK_CODE/BANK_ACCOUNT/ACCOUNT_NAME`, `PUBLIC_API_URL`, `SUPABASE_SERVICE_ROLE_KEY` (chỉ BE), `CRON_SECRET`.
+- **VietQR**: link khai báo `vietqr.vn/merchant/request` trong docs trả 404; đăng ký môi trường Test qua email `sales@vietqr.vn`/`itsupport@vietqr.vn` hoặc 0922333636. Chưa có credentials sandbox.
+- **Kiểm thử local 24/11** (không phải nghiệm thu Production): BE `npm run test:db` trên DB sạch và `npm test` xanh, FE build + Node tests xanh, Admin `npm test` xanh. Browser QA FE với BE local + VietQR giả lập (tạo đơn → QR → webhook → "Payment received"). Admin chưa xem trên trình duyệt (cần phiên Supabase thật).
+- **Còn lại trước Golive (Task 9)**: thử sandbox VietQR (xác nhận đơn vị `transactiontime`, `referenceNumber` hai kênh, định dạng `bankaccount`), logo VietQR chính thức, xoá scaffold MoMo, nghiệm thu Golive.
 
 ## Cập nhật 23/11/2026 — trạng thái Git sau khi merge đợt tài nguyên
 
@@ -104,7 +120,7 @@ Người dùng tự merge. Khi có thay đổi liên repo: backend/schema/storag
 - NEWS/MUSIC/VIDEO CRUD qua protected API, Draft/Published; ảnh private `lah-cms`. Store CRUD server; newsletter danh sách server chỉ đọc. Home/Gallery/Profile còn local draft; Tour có mapping `/tour` nhưng backend chưa mount route, không coi là đã hoạt động.
 - 401/403 đóng quyền Admin. Recheck mạng/5xx giữ editor đã xác minh và báo lỗi; không cấp quyền cho phiên chưa xác minh. Backend vẫn guard từng request.
 - Newsletter Pending → email Resend → explicit POST confirm → Active; POST unsubscribe → Unsubscribed. GET không đổi consent. Vercel Queue xử lý outbox, Node standalone có worker riêng. Cloud gửi/xác nhận đã được kiểm chứng 06/11; không campaign, bounce/complaint flow hoặc tự reactivate Unsubscribed.
-- Store giá VND, `delivery_type` DIGITAL/PHYSICAL, AVAILABLE/PRE_ORDER/SOLD_OUT. Quote tính lại giá từ DB; physical/mixed có phí ship/total null. Checkout/MoMo/IPN trả 503 CHECKOUT_NOT_READY; chưa order/payment/fulfillment/PDF thật. Paid PDF phải có kho private riêng.
+- Store giá VND, `delivery_type` DIGITAL/PHYSICAL, AVAILABLE/PRE_ORDER/SOLD_OUT. Quote tính lại giá từ DB; physical/mixed có phí ship/total null. Checkout VietQR digital-only có trong PR 24/11 (xem đầu file) nhưng vẫn trả 503 CHECKOUT_NOT_READY tới khi bật `CHECKOUT_ENABLED`; MoMo/IPN cũ trả 503. PDF đã bán nằm ở bucket private `lah-store-files`, chỉ giao qua link email có hạn.
 
 ## 4. Storage/migration đã áp dụng — không chạy lại theo tên timestamp
 

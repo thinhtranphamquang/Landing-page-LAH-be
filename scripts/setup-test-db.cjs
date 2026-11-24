@@ -17,6 +17,7 @@ const db=knex({client:'pg',connection:require('./local-test-db.cjs')});
    await trx.raw(fs.readFileSync('src/database/migrations/20261107101642_cms_video_uploads.sql','utf8'));
    await trx.raw(fs.readFileSync('src/database/migrations/006_newsletter.sql','utf8'));
    await trx.raw(fs.readFileSync('src/database/migrations/20261106101724_newsletter_email.sql','utf8'));
+   await trx.raw(fs.readFileSync('src/database/migrations/20261123150000_store_orders.sql','utf8'));
   });
   console.log('Local test DB ready (no sample products).');
  }finally{await db.destroy();}
