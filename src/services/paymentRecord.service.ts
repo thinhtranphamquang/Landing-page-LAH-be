@@ -4,7 +4,7 @@ import db from '../utils/db.util';
 import { canTransition, OrderStatus } from './orderState';
 import { insertFulfillmentEmail } from './orderFulfillment.service';
 
-export type MatchResult = 'MATCHED' | 'AMOUNT_MISMATCH' | 'LATE' | 'ALREADY_PAID' | 'UNKNOWN_ORDER' | 'WRONG_ACCOUNT' | 'DEBIT_IGNORED';
+export type MatchResult = 'MATCHED' | 'SAME_PAYMENT' | 'AMOUNT_MISMATCH' | 'LATE' | 'ALREADY_PAID' | 'UNKNOWN_ORDER' | 'WRONG_ACCOUNT' | 'DEBIT_IGNORED';
 export type IncomingPayment = {
   referenceNumber: string; providerTransactionId: string | null; amount: number; transType: 'C' | 'D'; content: string;
   bankAccount: string | null; transactionTime: Date | null; orderCode: string; source: 'WEBHOOK' | 'RECONCILE';
@@ -32,6 +32,20 @@ function findOrderCode(orderCode: string, content: string): string | null {
   return ORDER_CODE.exec(content.toUpperCase())?.[0] ?? null;
 }
 
+// check-order and transaction-sync may identify one transfer with different references (undocumented by VietQR).
+// The same amount, reported once by the other channel, close in time, is the payment we already matched — not a second one.
+const SAME_PAYMENT_WINDOW_MS = 5 * 60_000;
+async function isSamePaymentFromOtherSource(trx: Knex.Transaction, orderId: string, input: IncomingPayment): Promise<boolean> {
+  const matched = await trx('payment_transaction').where({ order_id: orderId, match_result: 'MATCHED' }).first();
+  if (!matched || matched.source === input.source || Number(matched.amount) !== input.amount) return false;
+  if (await trx('payment_transaction').where({ order_id: orderId, match_result: 'SAME_PAYMENT' }).first()) return false;
+  const a = matched.transaction_time ? new Date(matched.transaction_time).getTime() : null;
+  const b = input.transactionTime?.getTime() ?? null;
+  // Without both bank times, fall back to arrival times (VietQR retries within minutes).
+  const gap = a !== null && b !== null ? Math.abs(a - b) : Math.abs(Date.now() - new Date(matched.received_at).getTime());
+  return gap <= SAME_PAYMENT_WINDOW_MS;
+}
+
 async function moveOrder(trx: Knex.Transaction, order: Record<string, any>, to: OrderStatus, extra: Record<string, unknown> = {}) {
   if (!canTransition(order.status, to)) return;
   await trx('store_order').where({ id: order.id }).update({ status: to, updated_at: new Date(), ...extra });
@@ -51,6 +65,7 @@ export async function recordPayment(input: IncomingPayment, expectedAccount: str
     if (input.transType === 'D') matchResult = 'DEBIT_IGNORED';
     else if (expectedAccount && input.bankAccount && input.bankAccount !== expectedAccount) matchResult = 'WRONG_ACCOUNT';
     else if (!order) matchResult = 'UNKNOWN_ORDER';
+    else if (['PAID', 'FULFILLED'].includes(order.status) && await isSamePaymentFromOtherSource(trx, order.id, input)) matchResult = 'SAME_PAYMENT';
     else if (['PAID', 'FULFILLED', 'NEEDS_REVIEW', 'REFUNDED', 'CANCELLED', 'PAYMENT_INIT_FAILED'].includes(order.status)) matchResult = 'ALREADY_PAID';
     // Lateness uses the bank's transaction time when known, so a payment made just before expiry still counts.
     else if (paidAtFor(order, input.transactionTime) > new Date(order.expires_at).getTime()) matchResult = 'LATE';

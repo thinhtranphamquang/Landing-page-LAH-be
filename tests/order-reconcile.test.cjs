@@ -42,7 +42,7 @@ test('reconcile + later webhook for same referenceNumber does not double-enqueue
 
 test('reconcile then webhook with different referenceNumber for same order → second is ALREADY_PAID, no second email', DB, async () => {
   const o = await order();
-  await reconcileOrder(o.id, client(paid('FT-R3a-' + o.code)));
+  await reconcileOrder(o.id, client(paid('FT-R3a-' + o.code, 50000, Math.floor((Date.now() - 40 * 60_000) / 1000)))); // a separate, earlier transfer
   const second = await recordPayment({referenceNumber: 'FT-R3b-' + o.code, providerTransactionId: null, amount: 50000, transType: 'C', content: o.code, bankAccount: null, transactionTime: new Date(), orderCode: o.code, source: 'WEBHOOK'}, null);
   assert.equal(second.matchResult, 'ALREADY_PAID');
   assert.equal(await emails(o.id), 1);
@@ -84,4 +84,17 @@ test('fix: malformed check-order rows (missing/invalid amount) are ignored witho
   const o = await order();
   const c = client(code => [{orderId: code, referenceNumber: 'FT-nan-' + code, amount: NaN, status: 1, timePaid: null}, {orderId: code, referenceNumber: '', amount: 50000, status: 1, timePaid: null}]);
   assert.equal(await reconcileOrder(o.id, c), 'PENDING_PAYMENT');
+});
+
+test('fix3: webhook for a payment already found by reconcile under another reference is the same payment, not a double payment', DB, async () => {
+  const o = await order();
+  const t = Math.floor(Date.now() / 1000);
+  await reconcileOrder(o.id, client(paid('FT-A-' + o.code, 50000, t)));
+  const same = await recordPayment({referenceNumber: 'FT-B-' + o.code, providerTransactionId: 'x', amount: 50000, transType: 'C', content: o.code, bankAccount: null, transactionTime: new Date((t + 20) * 1000), orderCode: o.code, source: 'WEBHOOK'}, null);
+  assert.equal(same.matchResult, 'SAME_PAYMENT');
+  assert.equal(await status(o.id), 'PAID'); assert.equal(await emails(o.id), 1);
+  // A genuinely separate transfer (30 min later) is still a double payment.
+  const second = await recordPayment({referenceNumber: 'FT-C-' + o.code, providerTransactionId: 'y', amount: 50000, transType: 'C', content: o.code, bankAccount: null, transactionTime: new Date((t + 1800) * 1000), orderCode: o.code, source: 'WEBHOOK'}, null);
+  assert.equal(second.matchResult, 'ALREADY_PAID');
+  assert.equal(await status(o.id), 'NEEDS_REVIEW');
 });

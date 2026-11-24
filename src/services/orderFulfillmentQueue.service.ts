@@ -18,6 +18,8 @@ async function publish(emailId: string, idempotencyKey: string) {
   } finally { clearTimeout(timer); }
 }
 export async function enqueueFulfillment(emailId: string) { await publish(emailId, emailId); }
+// Admin "resend": a fresh idempotency key so the queue does not drop it as a duplicate of the first publish.
+export async function nudgeFulfillment(emailId: string) { await publish(emailId, `${emailId}:nudge:${Date.now()}`); }
 
 // A paid order whose email is still Pending after 2 minutes most likely lost its queue message: publish again.
 export async function republishStaleFulfillment(orderId: string, send: (emailId: string) => Promise<unknown> = id => publish(id, `${id}:${Math.floor(Date.now() / 120_000)}`)) {

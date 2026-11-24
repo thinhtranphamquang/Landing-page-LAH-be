@@ -164,3 +164,20 @@ test('saving a product file verifies the uploaded object is a PDF; YouTube link 
   r = await req('PUT', `/admin/store-files/products/${pid}`, 'admin', {fileName: null, youtubeUrl: null});
   assert.deepEqual(await r.json(), {productId: pid, fileName: null, fileSize: null, youtubeUrl: null});
 });
+
+test('fix4: resolve→PAID does not queue a second email while one is pending', DB, async () => {
+  const o = await order({status: 'NEEDS_REVIEW', paid_at: new Date(), review_reason: 'ALREADY_PAID'});
+  await db('store_order_email').insert({id: crypto.randomUUID(), order_id: o.id, expires_at: new Date(Date.now() + 60_000), status: 'Pending'});
+  assert.equal((await req('POST', `/admin/orders/${o.id}/resolve`, 'admin', {to: 'PAID', note: 'Double payment refunded'})).status, 200);
+  assert.equal(Number((await db('store_order_email').where({order_id: o.id}).count().first()).count), 1);
+});
+
+test('fix4: resend-email nudges an existing pending email instead of cancelling an in-flight send', DB, async () => {
+  const o = await order({status: 'PAID', paid_at: new Date()});
+  const id = crypto.randomUUID();
+  await db('store_order_email').insert({id, order_id: o.id, expires_at: new Date(Date.now() + 60_000), status: 'Pending', lease_id: crypto.randomUUID(), lease_until: new Date(Date.now() + 60_000), next_attempt_at: new Date(Date.now() + 600_000)});
+  assert.equal((await req('POST', `/admin/orders/${o.id}/resend-email`, 'admin', {})).status, 202);
+  const rows = await db('store_order_email').where({order_id: o.id});
+  assert.equal(rows.length, 1); assert.equal(rows[0].status, 'Pending'); assert.ok(rows[0].lease_id);
+  assert.ok(new Date(rows[0].next_attempt_at) <= new Date());
+});

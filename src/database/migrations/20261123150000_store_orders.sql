@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS public.payment_transaction (
   content text NOT NULL DEFAULT '',
   bank_account_last4 text,
   transaction_time timestamptz,
-  match_result text NOT NULL CHECK (match_result IN ('MATCHED','AMOUNT_MISMATCH','LATE','ALREADY_PAID','UNKNOWN_ORDER','WRONG_ACCOUNT','DEBIT_IGNORED')),
+  match_result text NOT NULL CHECK (match_result IN ('MATCHED','SAME_PAYMENT','AMOUNT_MISMATCH','LATE','ALREADY_PAID','UNKNOWN_ORDER','WRONG_ACCOUNT','DEBIT_IGNORED')),
   source text NOT NULL CHECK (source IN ('WEBHOOK','RECONCILE')),
   received_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (provider, reference_number)

@@ -80,24 +80,53 @@ export async function sendStoreEmail(payload: EmailPayload, id: string): Promise
 type Sender = (payload: EmailPayload, id: string) => Promise<string>;
 export async function dispatchFulfillmentEmail(send: Sender = sendStoreEmail, jobId?: string): Promise<'idle' | 'sent' | 'retry' | 'failed'> {
   const job = await db.transaction(async trx => {
-    const now = new Date();
-    const row = await trx('store_order_email').where({ status: 'Pending' }).where('next_attempt_at', '<=', now)
-      .andWhere(b => b.whereNull('lease_until').orWhere('lease_until', '<=', now))
+    // Compare with the DB clock: next_attempt_at defaults to the DB's now(), and app/DB clocks can differ by a few ms.
+    const row = await trx('store_order_email').where({ status: 'Pending' }).where('next_attempt_at', '<=', trx.fn.now())
+      .andWhere(b => b.whereNull('lease_until').orWhere('lease_until', '<=', trx.fn.now()))
       .modify(q => { if (jobId) q.where({ id: jobId }); })
       .orderBy('next_attempt_at').forUpdate().skipLocked().first();
     if (!row) return null;
     const order = await trx('store_order').where({ id: row.order_id }).first();
     const deliverable = order && order.paid_at && ['PAID', 'FULFILLED', 'NEEDS_REVIEW'].includes(order.status);
-    if (!deliverable || new Date(row.expires_at).getTime() <= Date.now() || row.attempts >= MAX_ATTEMPTS) {
-      await trx('store_order_email').where({ id: row.id }).update({ status: 'Cancelled', payload: {}, error_code: deliverable ? 'EXPIRED' : 'ORDER_NOT_PAID', lease_id: null, lease_until: null });
+    if (!deliverable) {
+      await trx('store_order_email').where({ id: row.id }).update({ status: 'Cancelled', payload: {}, error_code: 'ORDER_NOT_PAID', lease_id: null, lease_until: null });
       return null;
     }
-    const payload = row.payload && Object.keys(row.payload).length ? row.payload : await prepare(trx, row, order);
+    // A paid customer must never silently lose delivery: exhausted jobs end Failed (visible in Admin), never Cancelled.
+    if (row.attempts >= MAX_ATTEMPTS) {
+      await trx('store_order_email').where({ id: row.id }).update({ status: 'Failed', error_code: row.error_code ?? 'MAX_ATTEMPTS', lease_id: null, lease_until: null });
+      return 'failed' as const;
+    }
+    // Past the retry window but never delivered (e.g. lost queue message, daily cron): renew instead of cancelling.
+    let expiresAt = new Date(row.expires_at);
+    if (expiresAt.getTime() <= Date.now()) {
+      expiresAt = new Date(Date.now() + FULFILLMENT_RETRY_WINDOW_MS);
+      await trx('store_order_email').where({ id: row.id }).update({ expires_at: expiresAt });
+    }
+    let payload = row.payload && Object.keys(row.payload).length ? row.payload : null;
+    if (!payload) {
+      let configured = true;
+      try { storeEmailConfig(); } catch { configured = false; }
+      try {
+        if (!configured) throw new Error('Store email configuration unavailable');
+        payload = await trx.transaction(savepoint => prepare(savepoint, row, order)); // savepoint: a failure leaves no tokens behind
+      } catch {
+        const attempts = row.attempts + 1;
+        const failed = attempts >= MAX_ATTEMPTS;
+        await trx('store_order_email').where({ id: row.id }).update({
+          attempts, status: failed ? 'Failed' : 'Pending', error_code: configured ? 'PREPARE_FAILED' : 'EMAIL_CONFIG_UNAVAILABLE',
+          next_attempt_at: new Date(Date.now() + Math.min(3_600_000, 60_000 * 5 ** (attempts - 1))), lease_id: null, lease_until: null,
+        });
+        console.error(JSON.stringify({ event: 'fulfillment_prepare_failed', configured }));
+        return failed ? 'failed' as const : 'retry' as const;
+      }
+    }
     const lease = randomUUID();
     await trx('store_order_email').where({ id: row.id }).update({ lease_id: lease, lease_until: new Date(Date.now() + 120_000), attempts: row.attempts + 1 });
-    return { ...row, payload, lease_id: lease, attempts: row.attempts + 1 };
+    return { ...row, payload, expires_at: expiresAt, lease_id: lease, attempts: row.attempts + 1 };
   });
   if (!job) return 'idle';
+  if (typeof job === 'string') return job as 'failed' | 'retry';
   try {
     const providerId = await send(job.payload, job.id);
     await db.transaction(async trx => {

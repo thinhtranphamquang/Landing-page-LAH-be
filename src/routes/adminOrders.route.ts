@@ -5,7 +5,7 @@ import db from '../utils/db.util';
 import { canTransition } from '../services/orderState';
 import { defaultVietqrClient, reconcileOrder } from '../services/order.service';
 import { insertFulfillmentEmail } from '../services/orderFulfillment.service';
-import { enqueueFulfillment } from '../services/orderFulfillmentQueue.service';
+import { enqueueFulfillment, nudgeFulfillment } from '../services/orderFulfillmentQueue.service';
 
 const STATUSES = ['PENDING_PAYMENT', 'PAYMENT_INIT_FAILED', 'EXPIRED', 'PAID', 'FULFILLED', 'NEEDS_REVIEW', 'REFUNDED', 'CANCELLED'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -40,7 +40,7 @@ adminOrdersRouter.get('/', async (req, res) => {
 // Money that arrived but is not tied to a payable order. Declared before '/:id'.
 adminOrdersRouter.get('/transactions', async (_req, res) => {
   try {
-    const rows = await db('payment_transaction').whereNot({ match_result: 'MATCHED' }).whereNot({ match_result: 'DEBIT_IGNORED' })
+    const rows = await db('payment_transaction').whereNot({ match_result: 'MATCHED' }).whereNotIn('match_result', ['DEBIT_IGNORED', 'SAME_PAYMENT'])
       .orderBy('received_at', 'desc').limit(200);
     res.json({ items: rows.map(transaction) });
   } catch { res.status(503).json({ code: 'ORDERS_UNAVAILABLE' }); }
@@ -82,12 +82,18 @@ adminOrdersRouter.post('/:id/resend-email', async (req, res) => {
       const order = await trx('store_order').where({ id: req.params.id }).forUpdate().first();
       if (!order) return 'missing';
       if (!order.paid_at || !['PAID', 'FULFILLED', 'NEEDS_REVIEW'].includes(order.status)) return 'unpaid';
-      await trx('store_order_email').where({ order_id: order.id, status: 'Pending' }).update({ status: 'Cancelled', payload: {}, lease_id: null, lease_until: null, error_code: 'SUPERSEDED' });
+      // A pending email (possibly being sent right now) is nudged, never cancelled: cancelling an in-flight send
+      // and queuing a new one would email the customer twice with different links.
+      const pending = await trx('store_order_email').where({ order_id: order.id, status: 'Pending' }).orderBy('created_at').first();
+      if (pending) {
+        await trx('store_order_email').where({ id: pending.id }).update({ next_attempt_at: trx.fn.now() });
+        return pending.id as string;
+      }
       return insertFulfillmentEmail(trx, order.id);
     });
     if (emailId === 'missing') { res.status(404).json({ code: 'ORDER_NOT_FOUND' }); return; }
     if (emailId === 'unpaid') { res.status(409).json({ code: 'ORDER_NOT_PAID', message: 'Chỉ gửi lại email cho đơn đã thanh toán.' }); return; }
-    await enqueueFulfillment(emailId).catch(() => {});
+    await nudgeFulfillment(emailId).catch(() => {});
     res.status(202).json({ queued: true });
   } catch { res.status(503).json({ code: 'ORDERS_UNAVAILABLE' }); }
 });
@@ -104,7 +110,7 @@ adminOrdersRouter.post('/:id/resolve', async (req, res) => {
       const reason = `${to} by ${res.locals.adminUser.email}: ${note}`.slice(0, 600);
       await trx('store_order').where({ id: order.id }).update({ status: to, review_reason: reason, updated_at: new Date(), ...(to === 'PAID' && !order.paid_at ? { paid_at: new Date() } : {}) });
       let emailId: string | null = null;
-      if (to === 'PAID' && !await trx('store_order_email').where({ order_id: order.id, status: 'Sent' }).first()) emailId = await insertFulfillmentEmail(trx, order.id);
+      if (to === 'PAID' && !await trx('store_order_email').where({ order_id: order.id }).whereIn('status', ['Sent', 'Pending']).first()) emailId = await insertFulfillmentEmail(trx, order.id);
       return { code: 200, emailId };
     });
     if (result.code === 404) { res.status(404).json({ code: 'ORDER_NOT_FOUND' }); return; }

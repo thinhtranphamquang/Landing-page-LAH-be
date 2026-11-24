@@ -178,3 +178,30 @@ test('fix: stale pending fulfillment for a paid order is re-published, fresh one
   await republishStaleFulfillment(o.id, async id => published.push(id));
   assert.deepEqual(published, [o.emailId]);
 });
+
+test('fix2: an unsent delivery past its retry window is renewed and sent, not cancelled', DB, async () => {
+  const o = await paidOrder(), s = sender();
+  await db('store_order_email').where({id: o.emailId}).update({expires_at: new Date(Date.now() - 60_000)});
+  assert.equal(await dispatchFulfillmentEmail(s.send, o.emailId), 'sent');
+  assert.equal(s.calls.length, 1);
+  assert.equal((await db('store_order').where({id: o.id}).first()).status, 'FULFILLED');
+});
+
+test('fix2: jobs that exhaust their attempts end Failed (visible), not Cancelled', DB, async () => {
+  const o = await paidOrder();
+  await db('store_order_email').where({id: o.emailId}).update({attempts: 6});
+  assert.equal(await dispatchFulfillmentEmail(sender().send, o.emailId), 'failed');
+  assert.equal((await db('store_order_email').where({id: o.emailId}).first()).status, 'Failed');
+});
+
+test('fix2: missing email config records an error and backs off instead of throwing', DB, async () => {
+  const o = await paidOrder(), s = sender();
+  const saved = process.env.PUBLIC_API_URL; delete process.env.PUBLIC_API_URL;
+  try {
+    assert.equal(await dispatchFulfillmentEmail(s.send, o.emailId), 'retry');
+  } finally { process.env.PUBLIC_API_URL = saved; }
+  const job = await db('store_order_email').where({id: o.emailId}).first();
+  assert.equal(job.status, 'Pending'); assert.equal(job.attempts, 1); assert.equal(job.error_code, 'EMAIL_CONFIG_UNAVAILABLE');
+  assert.ok(new Date(job.next_attempt_at) > new Date()); assert.equal(s.calls.length, 0);
+  assert.equal(Number((await db('store_download').where({order_id: o.id}).count().first()).count), 0);
+});
