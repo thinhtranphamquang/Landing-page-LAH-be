@@ -21,6 +21,8 @@ test('deployment CORS accepts exact configured origins and preflight, rejects lo
       } });
       assert.equal(preflight.status, 204);
       assert.match(preflight.headers.get('access-control-allow-headers'), /Authorization/);
+      // Checkout sends an Idempotency-Key from the public site.
+      assert.match(preflight.headers.get('access-control-allow-headers'), /Idempotency-Key/);
     }
     for (const origin of ['https://admin.leeanhhuy.com.evil.example', 'null', 'http://admin.leeanhhuy.com']) {
       const r = await fetch(url, { headers: { Origin: origin } });

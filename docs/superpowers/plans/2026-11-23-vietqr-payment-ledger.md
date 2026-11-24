@@ -1,0 +1,74 @@
+# VietQR implementation ledger (23/11/2026)
+
+Copied from the execution ledger: every Ruling and deferred minor from Tasks 1–8 and the final review. Local/fixture results only — not Production acceptance.
+
+- Branches: codex/vietqr-checkout in be/fe/admin (from origin/main). Task 0 already merged (#26/#27).
+- Ruling: branches instead of git worktrees — BE tests import ../Landing-page-LAH-fe and ../Landing-page-LAH-admin, worktrees would break sibling layout — cost: none beyond working in main checkouts.
+- Pre-flight:
+- - T2 produces signPartnerJwt/verifyPartnerJwt → already produced by Task 0 (partnerJwt.util.ts). Ruling: T2 only adds vietqr.client.ts.
+- - T3 consumes T2 client via injected deps → OK.
+- - T4 consumes T6 enqueueFulfillment → Ruling: T4 inserts outbox row via orderFulfillment.enqueue stub created in T4 (insertFulfillmentEmail(trx, orderId)); T6 adds sender/worker. 
+- - T5 consumes T2 checkOrder + T1 unique(reference_number) → OK.
+- - T8 consumes T3 HTTP contract → OK.
+- Baseline: test:db 59/59 on fresh DB (dirty DB re-run fails newsletter tests — pre-existing, always recreate DB before full DB runs)
+- Task 1: Ruling: digital file path/YouTube stored in private table product_digital_asset, not public.product columns — product is anon-readable via Data API (002 migration) — cost if wrong: one extra join
+- Task 1: complete (commits d04dda7..75e63af, tests: env LAH_DB_TEST=1 node --test tests/store-orders-schema.test.cjs → # duration_ms 360.6053)
+- Task 2: Ruling: check-order checkSum = lowercase hex MD5 of bankAccount+username — docs say 'MD5 128-bit' without encoding — cost if wrong: E39 in sandbox, one-line fix
+- Task 2: complete (commits 75e63af..40d25ed, tests: node --test tests/vietqr-client.test.cjs → # duration_ms 141.1451)
+- Task 3: Ruling: Idempotency-Key doubles as the order status token; only sha256 stored (status_token_hash UNIQUE), raw idempotency_key column dropped from the (unapplied) migration — avoids a second secret/env and stores no bearer value — cost if wrong: a leaked key reveals one order's status only.
+- Task 3: Ruling: POST /api/checkout rate limit 30/min/IP (plan had 10) — test file alone exceeds 10 from one IP; 30 is still far above human use — cost if wrong: slightly more abuse headroom.
+- Task 3: Ruling: free (total 0) carts rejected 409 FREE_ORDER_NOT_SUPPORTED — a VietQR dynamic QR needs amount > 0 — cost: free items can't be "ordered" online.
+- Task 3: Ruling: concurrent duplicate Idempotency-Key whose QR isn't ready yet → 409 ORDER_IN_PROGRESS (client retries) — cost: one extra client retry.
+- Task 3: Ruling: quote with flag off reports blockers ['PAYMENT_NOT_READY'] only (old SHIPPING_FEE_NOT_SET dropped; physical → PHYSICAL_NOT_SUPPORTED when enabled); updated tests/checkout.test.cjs accordingly.
+- Task 3: Ruling: readVietqrConfig accepts http://127.0.0.1|localhost base only when NODE_ENV!=production — needed for a local VietQR stand-in in route tests.
+- Task 3: complete (commits 40d25ed..4ee40bf, tests: env LAH_DB_TEST=1 node --test tests/order-checkout.test.cjs → # duration_ms 1437.8695)
+- Task 4: Ruling: duplicates serialized with pg_advisory_xact_lock(hashtext('vietqr:'+referenceNumber)) before the existence check, plus UNIQUE(provider, reference_number) — concurrent retries return the same reftransactionid — cost: none.
+- Task 4: Ruling: payments to orders in final/failed states (PAYMENT_INIT_FAILED/REFUNDED/CANCELLED) are recorded ALREADY_PAID without a state change (no allowed transition); PAID/FULFILLED → NEEDS_REVIEW — cost: admin must find them via transaction list (Task 7).
+- Task 4: Ruling: plan test "DB failure returns 500 TRANSACTION_FAILED" not automated — needs DB fault injection the suite lacks; code path is a single catch — cost if wrong: VietQR might not retry on an unexpected error shape.
+- Task 4: Ruling: missing/short VIETQR_PARTNER_JWT_SECRET → 503 SERVICE_NOT_CONFIGURED (VietQR format) on transaction-sync.
+- Task 4: complete (commits 4ee40bf..35b4bc5, tests: env LAH_DB_TEST=1 node --test tests/vietqr-webhook.test.cjs → # duration_ms 1894.713)
+- Task 5: Ruling: lateness judged by the bank transaction time (webhook transactiontime / check-order timePaid) when present, and EXPIRED → PAID allowed for on-time payments discovered after lazy expiry — plan's state table had EXPIRED → NEEDS_REVIEW only, which would flag customers who paid at minute 14 — cost if wrong: trusts VietQR-provided timestamps (authenticated source).
+- Task 5: Ruling: check-order timePaid unit unknown — values > 1e12 treated as ms, else seconds.
+- Task 5: Fixed flaky test lookup (order-checkout picked "latest fan@example.com order", raced other files) — now uses the exact order code sent to VietQR.
+- Task 5: complete (commits 35b4bc5..a7e7207, tests: env LAH_DB_TEST=1 node --test tests/order-reconcile.test.cjs tests/order-checkout.test.cjs → # duration_ms 1555.4673)
+- Task 6: Ruling: paid PDFs are signed with a backend-only SUPABASE_SERVICE_ROLE_KEY (new env) — the video pattern (anon may sign Published media) would let anyone sign paid files; bucket gets no anon policy — cost: user must add one secret to Vercel BE env.
+- Task 6: Ruling: download allowed when order.paid_at is set and status ∈ PAID/FULFILLED/NEEDS_REVIEW — a customer who double-paid (PAID→NEEDS_REVIEW) keeps access; unpaid review orders (paid_at null) and REFUNDED/CANCELLED are refused — plan said "refuse NEEDS_REVIEW" — cost: a disputed-but-paid order keeps downloads until admin refunds.
+- Task 6: Ruling: download tokens + email payload created on first lease (not inside the webhook transaction) and frozen in the outbox row, so retries resend identical links and the webhook never depends on email config.
+- Task 6: Ruling: extracted postResendEmail(payload,key,idempotencyKey) from newsletter sendResendEmail (behavior unchanged; newsletter tests green).
+- Task 6: Ruling: migration regexes avoid '?' — knex raw() in setup-test-db treats it as a bind placeholder (found via failing constraint).
+- Task 6: Worker starts in standalone Node only when CHECKOUT_ENABLED=true; Vercel uses queue topic lah-store-fulfillment (api/store-fulfillment-worker.js).
+- Task 6: complete (commits a7e7207..33add58, tests: env LAH_DB_TEST=1 node --test tests/order-fulfillment.test.cjs → # duration_ms 1734.4205)
+- Task 7: Ruling: PDF upload uses a single signed-upload URL (PUT) signed with the service-role key, not TUS + admin-token storage policy — PDFs ≤50 MiB fit a standard upload and the bucket then needs zero storage policies (nothing for anon/authenticated) — cost: no resumable upload for large PDFs.
+- Task 7: Ruling: added GET /api/admin/orders/transactions (unmatched money list) — Task 4 records payments for unknown/final orders that otherwise have no admin view.
+- Task 7: Ruling: resolve→PAID sets paid_at if missing and queues fulfillment only if no email was ever Sent; reason stored as "<TO> by <admin email>: <note>".
+- Task 7: Admin repo commit 0e8c525: npm test (Admin) 40/40, npm run build OK (chunk >500kB warning). Not browser-verified: Admin requires a real Supabase admin session.
+- Task 7: complete (commits 33add58..001d329, tests: env LAH_DB_TEST=1 node --test tests/admin-orders.test.cjs → # duration_ms 1855.3887)
+- Task 8: FE commit 0c8b54b: build OK, FE node tests 47/47, resource-build 3/3; qrcode@1.5.4 exact (lockfile additions only), bundled in lazy CheckoutPage chunk.
+- Task 8: Browser QA (local BE + test DB + local fake VietQR): validation errors shown; order created → QR panel; simulated transaction-sync → page switched to "Payment received" and cart cleared; reload keeps pending QR; mobile 375px layout OK.
+- Task 8: Found + fixed via QA: CORS preflight rejected Idempotency-Key (tests/deployment.test.cjs RED→GREEN; cors.util allowedHeaders). Fixed QR panel narrow-column wrapping; removed duplicate Back to Store link.
+- Task 8: Ruling: VietQR logo shown as a text badge "VietQR" — official logo asset must come from VietQR (download needs user approval); Golive requires the real logo — cost: must swap before Golive.
+- Task 8: Ruling: Idempotency-Key + pending order kept in sessionStorage per cart; storage failures degrade to a fresh key.
+- Task 8: complete (commits 001d329..d4b6b6b, tests: env LAH_DB_TEST=1 node --test tests/order-checkout.test.cjs tests/deployment.test.cjs → # duration_ms 1703.8933)
+- Final review: fresh reviewer (opus). No Critical; 4 Important; 12 Minor.
+- Final: re-graded Minor #6 (amount over VietQR cap fails after order exists) and Minor #7 (malformed check-order row → status endpoint 503 every poll) to Important by effect on customers.
+- Final: fixed I1 stuck Idempotency-Key after QR failure — BE "stale PENDING order without QR is failed after 60s" RED→GREEN; FE "resetAttempt makes the next submit use a new Idempotency-Key" RED→GREEN.
+- Final: fixed I2 lost webhook at expiry — BE "expiring order is reconciled with VietQR once before being marked EXPIRED" RED→GREEN; FE "polling continues after EXPIRED for a grace window and after PAID until delivery is confirmed" RED→GREEN; softened EXPIRED copy + "start a new payment" escape.
+- Final: fixed I3 transactiontime units/sanity — "transactiontime in seconds or zero is normalized; implausible times fall back to receive time" RED→GREEN (shared bankTimeToDate, plausibility window created_at-5min..now+5min).
+- Final: fixed I4 no Pending sweeper on Vercel — "fulfillment sweep requires CRON_SECRET and dispatches pending jobs" and "stale pending fulfillment for a paid order is re-published" RED→GREEN; daily Vercel cron (Hobby-safe) + republish on status poll + 3s queue publish timeout.
+- Final: fixed #6 — "order total above the VietQR cap is rejected before creating an order" RED→GREEN. Fixed #7 — "malformed check-order rows are ignored without throwing" RED→GREEN.
+- Final: suites after fix pass — BE test:db 111/111 (fresh DB), BE npm test 68 pass/0 fail/51 skipped (DB-only), FE 49/49 + build OK, Admin 40/40.
+- Final: Ruling: cron runs daily ("0 2 * * *") not every 5 min — Vercel Hobby rejects sub-daily crons and the plan type is unknown; near-real-time repair comes from the customer's status polling — cost if wrong: an email lost while nobody polls waits up to 24h (admin "Gửi lại email" also fixes it). Requires CRON_SECRET env.
+- Final: minor (deferred): admin resolve→PAID can queue a second email while the first is still Pending.
+- Final: minor (deferred): FULFILLED→NEEDS_REVIEW→resolve PAID leaves order PAID (not FULFILLED).
+- Final: minor (deferred): Failed/superseded email rows keep raw download tokens + PII in payload.
+- Final: minor (deferred): HEAD requests / email link scanners consume download counts.
+- Final: minor (deferred): downloads serve the product's current file, not a snapshot; replaced PDFs not deleted.
+- Final: minor (deferred): payments into PAYMENT_INIT_FAILED orders labelled ALREADY_PAID ("Trả lặp").
+- Final: minor (deferred): status token travels in the URL query (access logs).
+- Final: minor (deferred): bank account match is exact string compare — verify format in sandbox.
+- Final: minor (deferred): double-click with blocked sessionStorage can create two orders (state guard, not ref).
+- Final: minor (deferred): Task 9 items — VietQR logo asset, MoMo route still mounted, bucket creation doc, handoff docs.
+- Review 24/11 (code-review, 4 important fixed): (1) undelivered fulfillment past its 23h window is renewed, exhausted jobs end Failed not Cancelled; (2) email-prepare failures (e.g. missing PUBLIC_API_URL) are recorded (EMAIL_CONFIG_UNAVAILABLE/PREPARE_FAILED) with backoff, in a savepoint; dispatch compares with the DB clock; (3) new match result SAME_PAYMENT: the same amount reported by the other channel (reconcile vs webhook) within 5 min is not flagged as a double payment; (4) resolve→PAID skips when an email is Sent or Pending; resend nudges a Pending email (fresh queue key) instead of cancelling an in-flight send.
+- Ruling 24/11: SAME_PAYMENT relies on amount + time proximity (VietQR does not document whether check-order referenceNumber equals transaction-sync referencenumber) — cost if wrong: a genuine second transfer of the same amount within 5 min via the other channel is not flagged; confirm reference equality in the sandbox and tighten.
+- Tests 24/11: BE test:db 117/117 (fresh DB), npm test 68 pass/0 fail; Admin 40/40.
+- Review nits 24/11 (all fixed): resolve→PAID after delivery returns FULFILLED (NEEDS_REVIEW→FULFILLED allowed); cron sweep has a 40s time budget; payments into REFUNDED/CANCELLED/PAYMENT_INIT_FAILED orders recorded as ORDER_CLOSED; an order superseded during QR creation fails with its own log event; CLAUDE.md/AGENTS checkout rule and PROJECT_HANDOFF.md (3 repos) updated. Tests: BE test:db 121/121 (fresh DB), npm test 69 pass/0 fail; Admin 40/40.

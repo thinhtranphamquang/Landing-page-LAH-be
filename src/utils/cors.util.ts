@@ -8,7 +8,7 @@ export function createCorsMiddleware(config: string): RequestHandler {
   const middleware = cors({
     origin: wildcard ? "*" : origins,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allowedHeaders: ["Content-Type", "Authorization"],
+    allowedHeaders: ["Content-Type", "Authorization", "Idempotency-Key"],
   });
   return (req, res, next) => {
     const origin = req.get("Origin");
