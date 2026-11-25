@@ -5,7 +5,7 @@ import addFormats from "ajv-formats";
 import db from "../utils/db.util";
 import { requireAdmin } from "../middlewares/authGuard.mdw";
 import { getYouTubeId, isDirectVideoUrl } from "../utils/contentMedia.util";
-import { videoNamePattern } from "./videoMedia.route";
+import { videoNamePattern } from "../utils/mediaNames.util";
 
 export type ContentKind = "news" | "music" | "video";
 const text = (maxLength = 2000) => ({ type: "string", maxLength });

@@ -5,13 +5,14 @@ import { requireAdmin } from "../middlewares/authGuard.mdw";
 import db from "../utils/db.util";
 import { MediaCache } from "../utils/mediaCache.util";
 import { isFastStartMp4 } from "../utils/mp4.util";
+import { videoNamePattern } from "../utils/mediaNames.util";
 
 export const VIDEO_BUCKET = "lah-cms-video";
 export const MAX_VIDEO_BYTES = 15 * 1024 * 1024;
 export const MIN_TEASER_SECONDS = 10;
 export const MAX_TEASER_SECONDS = 20.5;
 export const FASTSTART_PROBE_BYTES = 262144;
-export const videoNamePattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.(mp4|webm)$/;
+export { videoNamePattern };
 const mimeExtensions: Record<string, string> = { "video/mp4": "mp4", "video/webm": "webm" };
 // Reuse a 60-second capability for at most 30 seconds, measured from BEFORE
 // signing. Keeps Storage CDN keys stable without extending capability lifetime.

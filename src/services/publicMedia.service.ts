@@ -2,7 +2,7 @@ import axios from "axios";
 import type { Knex } from "knex";
 import db from "../utils/db.util";
 import { storeStorageConfig } from "../utils/storeFiles.util";
-import { videoNamePattern } from "../routes/videoMedia.route";
+import { imageNamePattern, videoNamePattern } from "../utils/mediaNames.util";
 
 // Published media is mirrored into a public CDN bucket. An object is there if and only if it is
 // referenced by Published CMS content (videos: upload Ready) or by a product, mirroring the
@@ -10,7 +10,7 @@ import { videoNamePattern } from "../routes/videoMedia.route";
 export const PUBLIC_MEDIA_BUCKET = "lah-public-media";
 const MAX_PUBLIC_BYTES = 15 * 1024 * 1024;
 const CACHE_MS = 60000;
-const imageNamePattern = /^[a-f0-9-]{36}\.(png|jpg|webp)$/;
+const LIST_LIMIT = 1000;
 const allowedMime: Record<string, string> = { png: "image/png", jpg: "image/jpeg", webp: "image/webp", mp4: "video/mp4" };
 const apiHosts = new Set(["api.leeanhhuy.com", "localhost", "127.0.0.1"]);
 
@@ -121,12 +121,13 @@ async function remove(name: string): Promise<Outcome> {
 }
 
 // Each name is handled independently; one failure never blocks the others.
-async function settle(refs: MediaRef[], tracked: Set<string>, wanted: Set<string>): Promise<Outcome[]> {
+// `tracked`: names with a table row. `present`: names that may exist publicly (rows, plus bucket listing on reconcile).
+async function settle(refs: MediaRef[], tracked: Set<string>, wanted: Set<string>, present = tracked): Promise<Outcome[]> {
   const outcomes: Outcome[] = [];
   for (const ref of refs) {
     try {
       if (wanted.has(ref.name)) outcomes.push(tracked.has(ref.name) ? "unchanged" : await upload(ref));
-      else outcomes.push(tracked.has(ref.name) ? await remove(ref.name) : "unchanged");
+      else outcomes.push(present.has(ref.name) ? await remove(ref.name) : "unchanged");
     } catch (error) { logFailure(error); outcomes.push("failed"); }
   }
   return outcomes;
@@ -136,6 +137,18 @@ async function trackedNames(names?: string[]) {
   const query = db("public_media_objects").select("name", "source_bucket");
   if (names) query.whereIn("name", names);
   return (await query) as { name: string; source_bucket: MediaRef["source"] }[];
+}
+
+async function listPublicBucket(): Promise<string[]> {
+  const config = storeStorageConfig();
+  const names: string[] = [];
+  for (let offset = 0; ; offset += LIST_LIMIT) {
+    const { data } = await axios.post(`${config.base}/object/list/${PUBLIC_MEDIA_BUCKET}`, { prefix: "", limit: LIST_LIMIT, offset },
+      { headers: config.headers, timeout: 15000, maxRedirects: 0 });
+    if (!Array.isArray(data)) throw new Error("Invalid storage response");
+    for (const item of data) if (typeof item?.name === "string" && item.name) names.push(item.name);
+    if (data.length < LIST_LIMIT) return names;
+  }
 }
 
 // Called after a save commits, with old and new media paths. Never throws.
@@ -163,11 +176,13 @@ export async function reconcilePublicMedia(): Promise<{ added: number; removed: 
     if (ref && ref.path === path) candidates.set(ref.name, ref);
   }
   const wanted = await wantedNames([...candidates.keys()]);
-  const trackedRows = await trackedNames();
-  const tracked = new Set(trackedRows.map(row => row.name));
-  const refs = [...[...wanted].map(name => candidates.get(name)!),
-    ...trackedRows.filter(row => !wanted.has(row.name)).map(row => ({ name: row.name, source: row.source_bucket, path: "" }))];
-  const outcomes = await settle(refs, tracked, wanted);
+  const tracked = new Set((await trackedNames()).map(row => row.name));
+  // Bucket listing catches orphans (uploaded but row write failed). A wanted object listed without a row is re-uploaded.
+  const present = new Set([...tracked, ...await listPublicBucket()]);
+  const stale = [...present].filter(name => !wanted.has(name));
+  const refs: MediaRef[] = [...[...wanted].map(name => candidates.get(name)!),
+    ...stale.map(name => ({ name, source: "lah-cms" as const, path: "" }))];
+  const outcomes = await settle(refs, tracked, wanted, present);
   const count = (outcome: Outcome) => outcomes.filter(value => value === outcome).length;
   return { added: count("added"), removed: count("removed"), skipped: count("skipped"), enabled: true };
 }
