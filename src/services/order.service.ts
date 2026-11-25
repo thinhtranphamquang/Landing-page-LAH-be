@@ -43,11 +43,23 @@ export function toPublicOrder(row: OrderRow): PublicOrder {
   };
 }
 
+/** Optional checkout phone: blank → null, otherwise '+'? and 9-15 digits once separators are dropped; false when invalid. */
+export function normalisePhone(value: unknown): string | null | false {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const compact = trimmed.replace(/[\s.()-]/g, '');
+  return /^\+?[0-9]{9,15}$/.test(compact) ? compact : false;
+}
+
 export async function createOrder(
-  input: { items: CartInput; customer: { email: string; fullName: string } }, idempotencyKey: string,
+  input: { items: CartInput; customer: { email: string; fullName: string; phone?: string } }, idempotencyKey: string,
   provider: Pick<PaymentProvider, 'method' | 'createPayment'>,
 ): Promise<{ created: boolean; order: PublicOrder }> {
   const tokenHash = hashToken(idempotencyKey);
+  const phone = normalisePhone(input.customer.phone);
+  if (phone === false) throw new TypeError('Invalid phone');
   const inserted = await db.transaction(async trx => {
     const cart = await priceCart(input.items, trx);
     if (cart.requiresShipping) throw new CartError('PHYSICAL_NOT_SUPPORTED');
@@ -59,6 +71,8 @@ export async function createOrder(
       id, order_code: code, status: 'PENDING_PAYMENT', customer_email: input.customer.email.toLowerCase(),
       customer_name: input.customer.fullName.trim(), total: cart.subtotal, status_token_hash: tokenHash, transfer_content: code,
       expires_at: new Date(Date.now() + ORDER_TTL_MS), payment_method: provider.method,
+      // Column comes from 20261125170000_store_order_phone.sql; only written when the buyer gave a phone.
+      ...(phone ? { customer_phone: phone } : {}),
     }).onConflict('status_token_hash').ignore().returning('id');
     if (!rows.length) return null; // Same Idempotency-Key already created an order.
     await trx('store_order_item').insert(cart.items.map(item => ({

@@ -54,6 +54,14 @@ async function fixtures() {
   await db('product').insert([{...p, product_id: ids.pdf}, {...p, product_id: ids.book, delivery_type: 'PHYSICAL'}, {...p, product_id: ids.sold, status: 'SOLD_OUT'}, {...p, product_id: ids.free, price: 0}]).onConflict('product_id').ignore();
 }
 
+test('normalisePhone: blank is null, separators dropped, bad input refused', () => {
+  const {normalisePhone} = require('../dist/services/order.service');
+  for (const blank of [undefined, null, '', '   ']) assert.equal(normalisePhone(blank), null);
+  assert.equal(normalisePhone(' +84 (90) 123-4567 '), '+84901234567');
+  assert.equal(normalisePhone('090.123.4567'), '0901234567');
+  for (const bad of ['12345', '12ab345678', '+' + '1'.repeat(16), '++84901234567', 84901234567]) assert.equal(normalisePhone(bad), false, String(bad));
+});
+
 test('transition allows only the documented order state machine', () => {
   for (const [from, to] of [['PENDING_PAYMENT', 'PAID'], ['PENDING_PAYMENT', 'EXPIRED'], ['PENDING_PAYMENT', 'NEEDS_REVIEW'], ['PENDING_PAYMENT', 'PAYMENT_INIT_FAILED'],
     ['EXPIRED', 'NEEDS_REVIEW'], ['EXPIRED', 'PAID'], ['PAID', 'FULFILLED'], ['NEEDS_REVIEW', 'PAID'], ['NEEDS_REVIEW', 'REFUNDED'], ['NEEDS_REVIEW', 'CANCELLED'], ['PAID', 'NEEDS_REVIEW'], ['FULFILLED', 'NEEDS_REVIEW']]) transition(from, to);
@@ -82,7 +90,7 @@ test('checkout validates body, terms, email and Idempotency-Key before touching 
 test('order snapshots current DB price and returns QR, bank and transfer content', {skip: !DB}, async () => {
   enable(); await fixtures(); vietqr.fail = null;
   await db('product').where({product_id: ids.pdf}).update({price: 120000});
-  const r = await checkout({items: [{productId: ids.pdf, quantity: 2}], customer, acceptTerms: true});
+  const r = await checkout({items: [{productId: ids.pdf, quantity: 2}], customer: {...customer, phone: ' +84 (90) 123-4567 '}, acceptTerms: true});
   assert.equal(r.status, 201);
   const o = await r.json();
   assert.match(o.orderCode, /^LAH[0-9A-Z]{10}$/); assert.equal(o.transferContent, o.orderCode); assert.ok(o.transferContent.length <= 23);
@@ -92,6 +100,7 @@ test('order snapshots current DB price and returns QR, bank and transfer content
   assert.deepEqual(qrCalls().at(-1).body, {bankCode: 'MB', bankAccount: '0123456789', userBankName: 'LEE ANH HUY', content: o.orderCode, qrType: 0, amount: 240000, orderId: o.orderCode, transType: 'C'});
   const row = await db('store_order').where({id: o.orderId}).first();
   assert.equal(row.customer_email, 'fan@example.com'); assert.equal(Number(row.total), 240000);
+  assert.equal(row.customer_phone, '+84901234567'); // optional phone stored normalised
   assert.deepEqual((await db('store_order_item').where({order_id: o.orderId})).map(i => [i.product_id, Number(i.unit_price), i.quantity, Number(i.line_total)]), [[ids.pdf, 120000, 2, 240000]]);
   assert.equal(JSON.stringify(o).includes(row.status_token_hash), false);
 });
