@@ -354,3 +354,65 @@ test('a Storage outage never fails CMS or product saves',{skip:process.env.LAH_D
   assert.deepEqual(await db('public_media_objects'),[]);
  },{fullProduct:true});
 });
+
+// ---- Public GETs serve synced media from the CDN; admin GETs and unsynced names keep /api paths ----
+const getJson=async(endpoint,headers={})=>{const response=await fetch(apiBase+endpoint,{headers});return {status:response.status,body:await response.json(),headers:response.headers};};
+
+test('public GETs return CDN URLs for synced media only; admin GETs keep /api paths',{skip:process.env.LAH_DB_TEST!=='1'},async()=>{
+ await withMediaSchema(async()=>{
+  const {publicMediaUrl}=svc();
+  const img=uuid()+'.png',unsynced=uuid()+'.png',teaser=uuid()+'.mp4',prod=uuid()+'.png';
+  for(const name of [img,prod])objects.set('lah-cms/'+name,{bytes:png,mime:'image/png'});
+  objects.set('lah-cms-video/'+teaser,{bytes:Buffer.alloc(64),mime:'video/mp4'});
+  await db('cms_video_uploads').insert({name:teaser,size_bytes:64,mime_type:'video/mp4',duration_seconds:15,status:'Ready',created_by:'admin'});
+  assert.equal((await api('POST','/admin/news',{id:'n1',title:'N',summary:'x',status:'Published',imageUrl:'/api/media/'+img})).status,201);
+  assert.equal((await api('POST','/admin/news',{id:'n2',title:'N2',summary:'x',status:'Published',imageUrl:'/api/media/'+unsynced})).status,201);
+  assert.equal((await api('POST','/admin/videos',{id:'v1',title:'V',status:'Published',videoUrl:'https://youtu.be/upC0R-u8XhQ',teaserUrl:'/api/video-media/'+teaser})).status,201);
+  assert.equal((await api('POST','/products',productBody('p1','/api/media/'+prod))).status,201);
+  const synced=new Set((await db('public_media_objects')).map(r=>r.name));
+  await db('public_media_objects').where({name:unsynced}).del();assert.ok(!synced.has(unsynced));
+  const news=await getJson('/news');
+  assert.equal(news.status,200);assert.equal(news.headers.get('cache-control'),'private, no-cache, must-revalidate');
+  assert.equal(news.body.find(i=>i.id==='n1').imageUrl,publicMediaUrl(img));
+  assert.equal(news.body.find(i=>i.id==='n2').imageUrl,'/api/media/'+unsynced);
+  assert.equal((await getJson('/news/n1')).body.imageUrl,publicMediaUrl(img));
+  assert.equal((await getJson('/videos')).body[0].teaserUrl,publicMediaUrl(teaser));
+  assert.equal((await getJson('/videos/v1')).body.teaserUrl,publicMediaUrl(teaser));
+  assert.equal((await getJson('/products')).body[0].image_url,publicMediaUrl(prod));
+  assert.equal((await getJson('/products/p1')).body.image_url,publicMediaUrl(prod));
+  const quote=await fetch(apiBase+'/checkout/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:[{productId:'p1',quantity:1}]})});
+  assert.equal(quote.status,200);assert.equal((await quote.json()).items[0].imageUrl,publicMediaUrl(prod));
+  // Admin CMS reads never rewrite; the stored value is untouched.
+  assert.equal((await api('GET','/admin/news')).body.find(i=>i.id==='n1').imageUrl,'/api/media/'+img);
+  assert.equal((await api('GET','/admin/news/n1')).body.imageUrl,'/api/media/'+img);
+  assert.equal((await db('cms_content').where({id:'n1'}).first()).data.imageUrl,'/api/media/'+img);
+ },{fullProduct:true});
+});
+
+test('public GETs keep /api URLs and answer 200 when public_media_objects is missing or the service is off',{skip:process.env.LAH_DB_TEST!=='1'},async()=>{
+ await withMediaSchema(async()=>{
+  const name=uuid()+'.png';
+  await db('cms_content').insert({kind:'news',id:'n1',status:'Published',data:{title:'N',imageUrl:'/api/media/'+name}});
+  await db('public_media_objects').insert({name,source_bucket:'lah-cms',size_bytes:1});
+  // Service off (no key): rows exist but nothing is rewritten.
+  const key=process.env.SUPABASE_SERVICE_ROLE_KEY;delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  try{assert.equal((await getJson('/news')).body[0].imageUrl,'/api/media/'+name);}finally{process.env.SUPABASE_SERVICE_ROLE_KEY=key;}
+  // Review Focus 5: enabled check cached true, then the table disappears.
+  svc().resetPublicMediaCacheForTests();assert.equal(await svc().publicMediaEnabled(),true);
+  await db.raw('DROP TABLE public_media_objects');
+  const res=await getJson('/news');
+  assert.equal(res.status,200);assert.equal(res.body[0].imageUrl,'/api/media/'+name);
+ });
+});
+
+test('withPublicMediaUrls never mutates its input and ignores foreign values',{skip:process.env.LAH_DB_TEST!=='1'},async()=>{
+ await withMediaSchema(async()=>{
+  const {withPublicMediaUrls,publicMediaUrl}=svc();
+  const name=uuid()+'.png';await db('public_media_objects').insert({name,source_bucket:'lah-cms',size_bytes:1});
+  const items=[{id:1,imageUrl:'/api/media/'+name},{id:2,imageUrl:'https://cdn.example.com/x.png'},{id:3}];
+  const frozen=JSON.stringify(items);
+  const out=await withPublicMediaUrls(items,['imageUrl']);
+  assert.equal(JSON.stringify(items),frozen);assert.equal(out[0].imageUrl,publicMediaUrl(name));
+  assert.equal(out[1],items[1]);assert.equal(out[2],items[2]);
+ });
+});

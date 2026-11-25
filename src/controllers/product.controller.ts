@@ -2,7 +2,7 @@
 import { Request, Response } from "express";
 
 import productService from "../services/product.service";
-import { syncPublicMedia } from "../services/publicMedia.service";
+import { syncPublicMedia, withPublicMediaUrls } from "../services/publicMedia.service";
 
 export default {
   getAllProducts: async (req: Request, res: Response) => {
@@ -19,7 +19,7 @@ export default {
         status: status as string | undefined,
       });
 
-      res.status(200).json(products);
+      res.status(200).json(await withPublicMediaUrls(products, ["image_url"]));
     } catch (error) {
       console.error(error);
       res.status(500).json({ message: "Internal server error" });
@@ -35,7 +35,8 @@ export default {
         return;
       }
 
-      res.status(200).json(product);
+      const [item] = await withPublicMediaUrls([product], ["image_url"]);
+      res.status(200).json(item);
     } catch (error) {
       console.error(error);
       res.status(500).json({ message: "Internal server error" });

@@ -55,6 +55,26 @@ export function publicMediaUrl(name: string): string {
   return `${(process.env.SUPABASE_URL || "").replace(/\/$/, "")}/storage/v1/object/public/${PUBLIC_MEDIA_BUCKET}/${name}`;
 }
 
+// Public API responses: swap our /api media paths for CDN URLs once the object is synced.
+// Never mutates `items`; a disabled service or any DB error returns them unchanged.
+export async function withPublicMediaUrls<T extends Record<string, any>>(items: T[], fields: string[]): Promise<T[]> {
+  try {
+    const names = new Set<string>();
+    for (const item of items) for (const field of fields) { const ref = mediaRef(item?.[field]); if (ref) names.add(ref.name); }
+    if (!names.size || !await publicMediaEnabled()) return items;
+    const synced = new Set((await db("public_media_objects").whereIn("name", [...names]).select("name")).map((row: { name: string }) => row.name));
+    if (!synced.size) return items;
+    return items.map(item => {
+      let copy: T | null = null;
+      for (const field of fields) {
+        const ref = mediaRef(item?.[field]);
+        if (ref && synced.has(ref.name)) { copy ??= { ...item }; (copy as Record<string, any>)[field] = publicMediaUrl(ref.name); }
+      }
+      return copy ?? item;
+    });
+  } catch { return items; }
+}
+
 // Spec §5.3 rule, evaluated in SQL; same conditions as the private read routes/policies.
 export async function wantedNames(names: string[], conn: Knex = db): Promise<Set<string>> {
   if (!names.length) return new Set();

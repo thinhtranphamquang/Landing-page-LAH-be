@@ -6,7 +6,7 @@ import db from "../utils/db.util";
 import { requireAdmin } from "../middlewares/authGuard.mdw";
 import { getYouTubeId, isDirectVideoUrl } from "../utils/contentMedia.util";
 import { videoNamePattern } from "../utils/mediaNames.util";
-import { normalizeMediaPath, syncPublicMedia } from "../services/publicMedia.service";
+import { normalizeMediaPath, syncPublicMedia, withPublicMediaUrls } from "../services/publicMedia.service";
 
 export type ContentKind = "news" | "music" | "video";
 const text = (maxLength = 2000) => ({ type: "string", maxLength });
@@ -31,6 +31,7 @@ const validators = Object.fromEntries(Object.keys(fields).map(kind => [kind, ajv
   type: "object", additionalProperties: false, required: ["title"], properties: { ...common, ...fields[kind as ContentKind] },
 })]));
 const serialize = (row: any) => ({ ...row.data, id: row.id, status: row.status });
+const publicFields = ["imageUrl", "teaserUrl"];
 const mediaPaths = (row: any) => [row?.data?.imageUrl, row?.data?.teaserUrl];
 
 export function contentRouter(kind: ContentKind, admin = false) {
@@ -55,14 +56,16 @@ export function contentRouter(kind: ContentKind, admin = false) {
         res.setHeader("Cache-Control", "private, no-cache, must-revalidate");
         res.setHeader("Server-Timing", `db;dur=${(performance.now() - started).toFixed(1)}`);
       }
-      res.json(rows.map(serialize));
+      const items = rows.map(serialize);
+      res.json(admin ? items : await withPublicMediaUrls(items, publicFields));
     } catch { res.status(503).json({ message: "Content service unavailable" }); }
   });
   router.get("/:id", async (req, res) => {
     try {
       const row = await query().where({ id: req.params.id }).first();
       if (!row) { res.status(404).json({ message: "Content not found" }); return; }
-      res.json(serialize(row));
+      const [item] = admin ? [serialize(row)] : await withPublicMediaUrls([serialize(row)], publicFields);
+      res.json(item);
     } catch { res.status(503).json({ message: "Content service unavailable" }); }
   });
   if (!admin) return router;
