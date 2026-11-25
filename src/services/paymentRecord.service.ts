@@ -6,6 +6,7 @@ import { insertFulfillmentEmail } from './orderFulfillment.service';
 
 export type MatchResult = 'MATCHED' | 'SAME_PAYMENT' | 'AMOUNT_MISMATCH' | 'LATE' | 'ALREADY_PAID' | 'ORDER_CLOSED' | 'UNKNOWN_ORDER' | 'WRONG_ACCOUNT' | 'DEBIT_IGNORED';
 export type IncomingPayment = {
+  provider?: 'VIETQR' | 'SEPAY'; // defaults to VIETQR
   referenceNumber: string; providerTransactionId: string | null; amount: number; transType: 'C' | 'D'; content: string;
   bankAccount: string | null; transactionTime: Date | null; orderCode: string; source: 'WEBHOOK' | 'RECONCILE';
 };
@@ -37,7 +38,8 @@ function findOrderCode(orderCode: string, content: string): string | null {
 const SAME_PAYMENT_WINDOW_MS = 5 * 60_000;
 async function isSamePaymentFromOtherSource(trx: Knex.Transaction, orderId: string, input: IncomingPayment): Promise<boolean> {
   const matched = await trx('payment_transaction').where({ order_id: orderId, match_result: 'MATCHED' }).first();
-  if (!matched || matched.source === input.source || Number(matched.amount) !== input.amount) return false;
+  // Another channel = another provider (shared MB account) or the same provider's other path (webhook vs reconcile).
+  if (!matched || (matched.source === input.source && matched.provider === (input.provider ?? 'VIETQR')) || Number(matched.amount) !== input.amount) return false;
   if (await trx('payment_transaction').where({ order_id: orderId, match_result: 'SAME_PAYMENT' }).first()) return false;
   const a = matched.transaction_time ? new Date(matched.transaction_time).getTime() : null;
   const b = input.transactionTime?.getTime() ?? null;
@@ -54,9 +56,10 @@ async function moveOrder(trx: Knex.Transaction, order: Record<string, any>, to: 
 // Records every incoming credit exactly once (by reference number) and moves the order. Money is never dropped:
 // anything that is not a clean, on-time, exact match is stored and flagged for an admin.
 export async function recordPayment(input: IncomingPayment, expectedAccount: string | null): Promise<RecordedPayment> {
+  const provider = input.provider ?? 'VIETQR';
   return db.transaction(async trx => {
-    await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', ['vietqr:' + input.referenceNumber]);
-    const existing = await trx('payment_transaction').where({ provider: 'VIETQR', reference_number: input.referenceNumber }).first();
+    await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [`${provider}:${input.referenceNumber}`]);
+    const existing = await trx('payment_transaction').where({ provider, reference_number: input.referenceNumber }).first();
     if (existing) return { id: existing.id, matchResult: existing.match_result, orderId: existing.order_id, emailId: null, duplicate: true };
 
     const code = findOrderCode(input.orderCode, input.content);
@@ -76,7 +79,7 @@ export async function recordPayment(input: IncomingPayment, expectedAccount: str
     const linked = order && !['DEBIT_IGNORED', 'WRONG_ACCOUNT'].includes(matchResult) ? order.id : null;
     const id = randomUUID();
     await trx('payment_transaction').insert({
-      id, provider: 'VIETQR', reference_number: input.referenceNumber, provider_transaction_id: input.providerTransactionId,
+      id, provider, reference_number: input.referenceNumber, provider_transaction_id: input.providerTransactionId,
       order_id: linked, amount: input.amount, trans_type: input.transType, content: input.content.slice(0, 500),
       bank_account_last4: input.bankAccount ? input.bankAccount.slice(-4) : null, transaction_time: input.transactionTime,
       match_result: matchResult, source: input.source,

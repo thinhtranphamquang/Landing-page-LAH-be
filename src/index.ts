@@ -19,6 +19,7 @@ import { downloadRouter } from "./routes/download.route";
 import { adminOrdersRouter } from "./routes/adminOrders.route";
 import { adminStoreFilesRouter } from "./routes/adminStoreFiles.route";
 import { internalRouter } from "./routes/internal.route";
+import { sepayRouter } from "./routes/sepay.route";
 import { startFulfillmentWorker } from "./services/orderFulfillment.service";
 import { startNewsletterWorker } from "./services/newsletterWorker.service";
 
@@ -26,6 +27,8 @@ const app = express();
 const PORT = Number(process.env.PORT) || 3001;
 
 app.use(corsMiddleware);
+// Raw-body webhooks (HMAC over exact bytes) must be mounted before the JSON parser.
+app.use("/api/sepay", sepayRouter);
 app.use(express.json());
 app.get("/api/auth/me", requireAdmin, (_req, res) => {
   res.json({ user: res.locals.adminUser });

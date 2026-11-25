@@ -3,7 +3,7 @@ import Ajv from 'ajv';
 import { requireAdmin } from '../middlewares/authGuard.mdw';
 import db from '../utils/db.util';
 import { canTransition } from '../services/orderState';
-import { defaultVietqrClient, reconcileOrder } from '../services/order.service';
+import { providerForOrder, reconcileOrder } from '../services/order.service';
 import { insertFulfillmentEmail } from '../services/orderFulfillment.service';
 import { enqueueFulfillment, nudgeFulfillment } from '../services/orderFulfillmentQueue.service';
 
@@ -15,8 +15,8 @@ const validResolve = new Ajv().compile({ type: 'object', additionalProperties: f
 } });
 const iso = (value: unknown) => (value ? new Date(value as string).toISOString() : null);
 const summary = (o: Record<string, any>) => ({ id: o.id, orderCode: o.order_code, status: o.status, customerEmail: o.customer_email, customerName: o.customer_name,
-  total: Number(o.total), createdAt: iso(o.created_at), paidAt: iso(o.paid_at), reviewReason: o.review_reason ?? null });
-const transaction = (t: Record<string, any>) => ({ id: t.id, referenceNumber: t.reference_number, orderId: t.order_id, amount: Number(t.amount), transType: t.trans_type,
+  total: Number(o.total), createdAt: iso(o.created_at), paidAt: iso(o.paid_at), reviewReason: o.review_reason ?? null, paymentMethod: o.payment_method ?? 'VIETQR' });
+const transaction = (t: Record<string, any>) => ({ id: t.id, provider: t.provider, referenceNumber: t.reference_number, orderId: t.order_id, amount: Number(t.amount), transType: t.trans_type,
   content: t.content, bankAccountLast4: t.bank_account_last4, matchResult: t.match_result, source: t.source, transactionTime: iso(t.transaction_time), receivedAt: iso(t.received_at) });
 
 export const adminOrdersRouter = Router();
@@ -67,10 +67,11 @@ adminOrdersRouter.get('/:id', async (req, res) => {
 
 adminOrdersRouter.post('/:id/reconcile', async (req, res) => {
   if (!UUID.test(req.params.id)) { res.status(404).json({ code: 'ORDER_NOT_FOUND' }); return; }
-  const client = defaultVietqrClient();
-  if (!client) { res.status(503).json({ code: 'VIETQR_NOT_CONFIGURED', message: 'VietQR chưa được cấu hình.' }); return; }
   try {
-    if (!await db('store_order').where({ id: req.params.id }).first()) { res.status(404).json({ code: 'ORDER_NOT_FOUND' }); return; }
+    const order = await db('store_order').where({ id: req.params.id }).first();
+    if (!order) { res.status(404).json({ code: 'ORDER_NOT_FOUND' }); return; }
+    const client = providerForOrder(order);
+    if (!client) { res.status(503).json({ code: 'PAYMENT_PROVIDER_NOT_CONFIGURED', message: 'Chưa cấu hình cổng thanh toán nào.' }); return; }
     res.json({ status: await reconcileOrder(req.params.id, client, { force: true }) });
   } catch { res.status(503).json({ code: 'RECONCILE_UNAVAILABLE' }); }
 });

@@ -15,7 +15,9 @@ async function order(extra = {}) {
     status_token_hash: crypto.randomBytes(32).toString('hex'), transfer_content: code, expires_at: new Date(Date.now() + 600_000), ...extra});
   return {id, code};
 }
-function client(rows) {
+const {createVietqrProvider} = require('../dist/services/payments/vietqr.provider');
+function client(rows) { const raw = rawClient(rows); return Object.assign(createVietqrProvider(raw), {calls: raw.calls}); }
+function rawClient(rows) {
   const calls = [];
   return {calls, checkOrder: async code => { calls.push(code); if (rows instanceof Error) throw rows; return rows(code); }};
 }
@@ -97,4 +99,19 @@ test('fix3: webhook for a payment already found by reconcile under another refer
   const second = await recordPayment({referenceNumber: 'FT-C-' + o.code, providerTransactionId: 'y', amount: 50000, transType: 'C', content: o.code, bankAccount: null, transactionTime: new Date((t + 1800) * 1000), orderCode: o.code, source: 'WEBHOOK'}, null);
   assert.equal(second.matchResult, 'ALREADY_PAID');
   assert.equal(await status(o.id), 'NEEDS_REVIEW');
+});
+
+
+test('sepay: reconcile through the SePay transactions API marks the order paid with provider SEPAY', DB, async () => {
+  const {createSepayProvider, readSepayConfig} = require('../dist/services/payments/sepay.provider');
+  const o = await order({payment_method: 'SEPAY'});
+  const vn = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 19).replace('T', ' ');
+  const fetch = async () => new Response(JSON.stringify({status: 'success', data: [
+    {id: 'uuid-1', transaction_date: vn, account_number: '0123456789', transfer_type: 'in', amount_in: 50000, transaction_content: o.code + ' chuyen tien', reference_number: 'FT-SP-' + o.code, code: o.code},
+  ]}), {status: 200, headers: {'Content-Type': 'application/json'}});
+  const provider = createSepayProvider(readSepayConfig({SEPAY_WEBHOOK_SECRET: 's'.repeat(20), SEPAY_BANK_BIN: '970422', SEPAY_BANK_ACCOUNT: '0123456789', SEPAY_ACCOUNT_NAME: 'LEE ANH HUY', SEPAY_API_TOKEN: 'tok'}), {fetch});
+  assert.equal(await reconcileOrder(o.id, provider), 'PAID');
+  const t = await db('payment_transaction').where({order_id: o.id}).first();
+  assert.equal(t.provider, 'SEPAY'); assert.equal(t.source, 'RECONCILE'); assert.equal(t.reference_number, 'FT-SP-' + o.code);
+  assert.equal(await emails(o.id), 1);
 });
