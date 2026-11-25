@@ -20,3 +20,8 @@ CRC/payload QR; webhook: thiếu secret 503, sai chữ ký/timestamp cũ/body b�
 
 ## Chưa rõ (kiểm tra bằng Test mode SePay)
 Tham số lọc nội dung của API v2 (`transaction_content`); `id` webhook và `id` API không liên kết (dùng `referenceCode` hoặc `SEPAY-<id>`); quota gói FREE tính trên mọi giao dịch hay chỉ giao dịch có mã.
+
+## Kết quả thử với SePay Test mode (25/11, máy local + DB test)
+- Webhook thật từ sandbox (SePay CLI `webhook listen` chuyển về `localhost:3001/api/sepay/webhook`, HMAC-SHA256): HTTP 200, chữ ký hợp lệ, đơn `MATCHED` → `PAID`, `transactionDate` giờ VN chuyển đúng sang UTC. Trường `code` không có (mã đơn 13 ký tự > giới hạn `--code` 10 của CLI) nên BE tách mã đơn từ `content` — hoạt động đúng.
+- API v2 sandbox `https://userapi-sandbox.sepay.vn/v2/transactions?transaction_content=<mã đơn>` trả đúng giao dịch; `reference_number` của API **trùng** `referenceCode` của webhook (`SB…`) → webhook và đối soát dedupe theo cùng khoá. `id` webhook là số (vd 54091), không dùng làm khoá chung.
+- Email giao hàng cố ý tắt khi thử (`EMAIL_CONFIG_UNAVAILABLE`, chờ thử lại) — không gửi email thật.
