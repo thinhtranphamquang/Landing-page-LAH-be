@@ -1,8 +1,17 @@
 # LAH — Bàn giao hiện trạng liên repo
 
-Cập nhật **25/11/2026**, Asia/Bangkok (UTC+7). Đây là snapshot đã đối chiếu source/Git và bằng chứng triển khai ghi dưới đây; không phải trạng thái cloud trực tiếp. Đọc cùng `../AGENTS.md`, `../PROJECT_CONTEXT.md` và `NEW_DEVICE_SETUP.md`.
+Cập nhật **26/11/2026**, Asia/Bangkok (UTC+7). Đây là snapshot đã đối chiếu source/Git và bằng chứng triển khai ghi dưới đây; không phải trạng thái cloud trực tiếp. Đọc cùng `../AGENTS.md`, `../PROJECT_CONTEXT.md` và `NEW_DEVICE_SETUP.md`.
 
 File này và `NEW_DEVICE_SETUP.md` có bản giống nhau trong cả ba repo để clone một repo vẫn có context chung. Khi thay đổi contract/trạng thái chung, cập nhật ba bản trong cùng đợt bàn giao và ghi rõ phần chưa xác minh. Tài liệu repo chỉ phụ thuộc file đã track; không yêu cầu lịch sử chat hoặc file trên máy cũ.
+
+## Cập nhật 26/11/2026 — tối ưu tải media: bucket public `lah-public-media` (nhánh `claude/media-performance`, chưa merge, chưa rollout)
+
+Quy định "media chỉ private + signed redirect" được người dùng thay đổi có chủ đích cho **media Published và ảnh sản phẩm**: BE (service role) đồng bộ chúng sang bucket **public** `lah-public-media` và API công khai trả URL CDN `…/storage/v1/object/public/lah-public-media/<name>`. Draft không bao giờ vào bucket; DB chỉ lưu đường dẫn `/api/...`; route cũ `/api/media|video-media` vẫn là fallback và dành cho Admin. Chi tiết, rollout và giới hạn: BE `docs/PERFORMANCE_2026-11-25.md`; spec/plan trong BE `docs/superpowers/`.
+
+- **Code (nhánh `claude/media-performance`, mỗi repo)**: BE `da29cd0`, Admin `7645c5f`, FE `f194edc`. Admin nén teaser trong trình duyệt (Mediabunny `1.65.2`, MP4 H.264 faststart không audio, 10–20 giây, ≤ 15 MiB, cần Chrome/Edge); BE chốt chặn ticket/`complete` (MP4, ≤ 15 MiB, 10–20,5 giây, `moov` trước `mdat`); bảng `public_media_objects` + đồng bộ sau khi lưu + reconcile hằng ngày; FE preconnect tới origin `VITE_SUPABASE_URL`.
+- **Rollout (người dùng, đúng thứ tự)**: (1) release Admin; (2) tạo bucket `lah-public-media` public, 15 MiB, MIME `image/png, image/jpeg, image/webp, video/mp4`, không policy ghi; (3) `npm run db:public-media` (audit) rồi `-- --apply`; (4) release BE (cần `SUPABASE_SERVICE_ROLE_KEY` đã có); (5) `npm run media:reconcile` một lần hoặc chờ cron 02:00; (6) đặt `VITE_SUPABASE_URL` trên Vercel FE rồi release FE; (7) upload lại teaser 26 MB qua Admin, Save + Publish; (8) đo bằng GET: URL `…/object/public/lah-public-media/…`, `cf-cache-status: HIT` ở lần lặp. Hai lệnh script chạm cloud qua `.env`, chỉ người dùng chạy.
+- **Kiểm thử local/fixture 25/11 (không phải nghiệm thu Production)**: BE `npm test` 83 pass/0 fail/87 DB-skip, `npm run test:db` 154/154; Admin 54/54 + build; FE build + 56/56, resource-build 5/5. Chưa chạy: nén/upload video thật, hai script cloud (chỉ `node --check`), Storage/CDN thật.
+- **Giới hạn**: Supabase Free không purge cache, bản edge có thể sống tới 7 ngày (`max-age=604800`) sau Unpublish; egress Free 5 GB cached + 5 GB origin/tháng; Admin cần Chrome/Edge. Lỗi nhỏ hoãn: xem `PERFORMANCE_2026-11-25.md`. Cloud hiện **chưa** có bucket/bảng/env mới; Production vẫn chạy mô hình private cho tới khi rollout.
 
 ## Cập nhật 25/11/2026 (khuya) — checkout: chọn phương thức bằng ô logo, thêm SĐT (đã merge, đã lên Production)
 

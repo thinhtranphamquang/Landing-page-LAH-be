@@ -46,10 +46,12 @@ Chuyển secret bằng password manager hoặc kênh riêng tư; không qua Git/
 
 | Thành phần | Cấu hình cần kiểm tra |
 | --- | --- |
-| FE | `VITE_API_URL`, bao gồm `/api`, ví dụ `http://127.0.0.1:3001/api` |
+| FE | `VITE_API_URL`, bao gồm `/api`, ví dụ `http://127.0.0.1:3001/api`; tuỳ chọn `VITE_SUPABASE_URL` (URL project Supabase, public) để preconnect tới media CDN, để trống khi chạy local |
 | Admin | `VITE_API_URL`, `VITE_PUBLIC_SITE_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` |
 | BE | `PORT`, `CORS_ORIGIN`, `DATABASE_URL`, `DB_SSL`, `DB_SSL_CA_FILE`, `DB_POOL_MAX`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` theo môi trường |
 | BE email | `NEWSLETTER_EMAIL_ENABLED`, `RESEND_API_KEY`, `RESEND_FROM`, `NEWSLETTER_PUBLIC_URL`, `NEWSLETTER_TOKEN_SECRET` khi thực sự cần email |
+
+Lệnh BE chạm **cloud thật** qua `.env`, chỉ người dùng chạy sau khi duyệt, không dùng khi thiết lập máy mới: `npm run db:public-media` (audit chỉ đọc; `-- --apply` mới ghi bảng `public_media_objects` và kiểm tra bucket `lah-public-media`) và `npm run media:reconcile` (đồng bộ lại bucket public). Rollout đầy đủ: `PERFORMANCE_2026-11-25.md` (BE).
 
 Vite chỉ nhận URL và publishable key, không DB password/service-role/Resend/signing secret. Biến đúng là **VITE_API_URL**, không phải VITE_API_BASE_URL. Restart Vite sau đổi env. Backend đọc `.env`; không giả định nó tự đọc `.env.local` như Vite.
 
