@@ -23,6 +23,7 @@ Cập nhật 19/11/2026 (source nhánh hiệu năng; các mốc cloud bên dư�
 | Newsletter | Signup/confirm/unsubscribe dưới `/api/newsletter`; `/api/admin/newsletter` chỉ đọc; Resend + durable outbox |
 | Checkout (VietQR, 23/11, nhánh `codex/vietqr-checkout`) | `/api/checkout/quote` tính giá DB; `POST /api/checkout` (Idempotency-Key) tạo đơn digital-only + QR VietQR; `GET /api/checkout/orders/:id?token=` trạng thái (tự đối soát check-order sau 60 s). Vẫn 503 `CHECKOUT_NOT_READY` trừ khi `CHECKOUT_ENABLED=true` **và** đủ `VIETQR_*`. MoMo scaffold vẫn trả 503 (xoá ở Task 9) |
 | VietQR partner | `POST /api/vietqr/api/token_generate` (Basic → JWT HS512 300 s, đã lên Production 23/11) và `POST /api/vietqr/bank/api/transaction-sync` (Bearer JWT; idempotent theo `referencenumber`; mọi giao dịch được ghi, lệch → `NEEDS_REVIEW`) |
+| SePay (25/11, nhánh `claude/sepay-payment`) | `POST /api/sepay/webhook` HMAC-SHA256 raw body; checkout chọn `paymentMethod` (VIETQR/SEPAY); đối soát qua SePay API v2; migration `20261125090000_payment_providers.sql` chưa áp cloud |
 | Giao hàng số | Outbox `store_order_email` (Vercel Queue `lah-store-fulfillment` / worker Node), link `GET /api/downloads/:token` 30 ngày, 5 lượt, ký URL 60 s bucket riêng tư `lah-store-files` bằng `SUPABASE_SERVICE_ROLE_KEY` (chỉ BE) |
 | Admin đơn hàng | `/api/admin/orders` (danh sách, chi tiết, reconcile, resend-email, resolve), `/api/admin/orders/transactions`, `/api/admin/store-files` (upload PDF ký URL, gắn PDF/YouTube cho sản phẩm) — đều `requireAdmin` |
 
