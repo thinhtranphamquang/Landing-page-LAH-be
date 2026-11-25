@@ -15,7 +15,6 @@ const box=(type,size)=>{const b=Buffer.alloc(size);b.writeUInt32BE(size,0);b.wri
 const fast=Buffer.concat([box('ftyp',24),box('moov',64),box('mdat',40)]);
 const slow=Buffer.concat([box('ftyp',24),box('free',16),box('mdat',40),box('moov',48)]);
 const video=Buffer.alloc(128);video.write('ftyp',4);video.write('isom',8);
-const legacyWebm=Buffer.from([0x1a,0x45,0xdf,0xa3,0,0,0,0]);
 before(async()=>{
  upstream=http.createServer((req,res)=>{
   res.setHeader('Content-Type','application/json');
@@ -72,6 +71,8 @@ test('video upload completion, whole-clip saves, cached capabilities and publica
  try {
   await db.raw('SET search_path TO ??',[schema]);
   await db.raw(migrate('004_cms_content.sql'));await db.raw(migrate('20261107101642_cms_video_uploads.sql'));await db.raw(migrate('20261107101642_cms_video_uploads.sql'));
+  // Accepted boundaries of the ticket validation (min/max duration with rounding slack, exact size cap).
+  for(const body of [{size:128,contentType:'video/mp4',duration:10},{size:128,contentType:'video/mp4',duration:20.5},{size:15728640,contentType:'video/mp4',duration:15}]) assert.equal((await request('POST','/admin/video-media/uploads',body)).status,201);
   const ticketResponse=await request('POST','/admin/video-media/uploads',{size:128,contentType:'video/mp4',duration:15});assert.equal(ticketResponse.status,201);
   const ticket=await ticketResponse.json();assert.equal(ticket.bucket,'lah-cms-video');assert.equal(ticket.endpoint,`${process.env.SUPABASE_URL}/storage/v1/upload/resumable/sign`);
   const mediaUrl='/video-media/'+ticket.name;

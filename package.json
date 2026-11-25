@@ -13,7 +13,8 @@
     "test:db": "npm run build && node scripts/test-db.cjs",
     "db:test:up": "docker compose -p lah-baseline-test -f docker-compose.test.yml up -d --wait",
     "db:test:down": "docker compose -p lah-baseline-test -f docker-compose.test.yml down",
-    "db:test:setup": "node scripts/setup-test-db.cjs"
+    "db:test:setup": "node scripts/setup-test-db.cjs",
+    "db:public-media": "node scripts/public-media-migrate.cjs"
   },
   "dependencies": {
     "@vercel/queue": "0.11.0",
