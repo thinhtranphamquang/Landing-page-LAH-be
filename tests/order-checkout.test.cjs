@@ -6,6 +6,8 @@ process.env.DATABASE_URL = require('../scripts/local-test-db.cjs');
 process.env.DB_SSL = 'false';
 const app = require('../dist/index').default;
 const db = require('../dist/utils/db.util').default;
+// A developer .env may hold SePay Test-mode values; each test enables the providers it needs.
+disableSepay();
 const {transition, OrderStateError} = require('../dist/services/orderState');
 const DB = process.env.LAH_DB_TEST === '1';
 

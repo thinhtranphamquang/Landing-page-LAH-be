@@ -45,7 +45,10 @@ const download = (admin: boolean): RequestHandler => async (req, res) => {
   if (!filePattern.test(name)) { res.status(404).end(); return; }
   try {
     const started = performance.now();
-    if (!admin && !await db("cms_content").where({ status: "Published" }).whereRaw("data->>'imageUrl' = ?", [`/api/media/${name}`]).first()) {
+    // Published CMS content, or any store product (products have no draft state). Mirrors the lah_cms_image_read Storage policy.
+    const path = `/api/media/${name}`;
+    if (!admin && !await db("cms_content").where({ status: "Published" }).whereRaw("data->>'imageUrl' = ?", [path]).first()
+      && !await db("product").where({ image_url: path }).first()) {
       res.status(404).end(); return;
     }
     const checked = performance.now();
