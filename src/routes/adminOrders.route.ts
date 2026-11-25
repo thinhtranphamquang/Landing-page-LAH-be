@@ -15,7 +15,7 @@ const validResolve = new Ajv().compile({ type: 'object', additionalProperties: f
 } });
 const iso = (value: unknown) => (value ? new Date(value as string).toISOString() : null);
 const summary = (o: Record<string, any>) => ({ id: o.id, orderCode: o.order_code, status: o.status, customerEmail: o.customer_email, customerName: o.customer_name,
-  total: Number(o.total), createdAt: iso(o.created_at), paidAt: iso(o.paid_at), reviewReason: o.review_reason ?? null, paymentMethod: o.payment_method ?? 'VIETQR' });
+  customerPhone: o.customer_phone ?? null, total: Number(o.total), createdAt: iso(o.created_at), paidAt: iso(o.paid_at), reviewReason: o.review_reason ?? null, paymentMethod: o.payment_method ?? 'VIETQR' });
 const transaction = (t: Record<string, any>) => ({ id: t.id, provider: t.provider, referenceNumber: t.reference_number, orderId: t.order_id, amount: Number(t.amount), transType: t.trans_type,
   content: t.content, bankAccountLast4: t.bank_account_last4, matchResult: t.match_result, source: t.source, transactionTime: iso(t.transaction_time), receivedAt: iso(t.received_at) });
 

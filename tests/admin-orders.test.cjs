@@ -71,7 +71,7 @@ test('order list filters by status and search, pages, and never exposes token ha
   assert.equal(r.status, 200); assert.equal(r.headers.get('cache-control'), 'no-store');
   let body = await r.json();
   assert.deepEqual(body.items.map(o => o.id), [b.id]);
-  assert.deepEqual(Object.keys(body.items[0]).sort(), ['createdAt', 'customerEmail', 'customerName', 'id', 'orderCode', 'paidAt', 'paymentMethod', 'reviewReason', 'status', 'total']);
+  assert.deepEqual(Object.keys(body.items[0]).sort(), ['createdAt', 'customerEmail', 'customerName', 'customerPhone', 'id', 'orderCode', 'paidAt', 'paymentMethod', 'reviewReason', 'status', 'total']);
   body = await (await req('GET', `/admin/orders?q=${a.code.toLowerCase()}`)).json();
   assert.deepEqual(body.items.map(o => o.id), [a.id]);
   assert.equal(JSON.stringify(body).includes('status_token'), false);
