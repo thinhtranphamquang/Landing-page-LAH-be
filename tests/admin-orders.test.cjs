@@ -59,7 +59,7 @@ test('all admin order and store-file routes require a verified admin', async () 
   const id = crypto.randomUUID();
   for (const [method, path, body] of [['GET', '/admin/orders'], ['GET', `/admin/orders/${id}`], ['GET', '/admin/orders/transactions'], ['POST', `/admin/orders/${id}/reconcile`, {}],
     ['POST', `/admin/orders/${id}/resend-email`, {}], ['POST', `/admin/orders/${id}/resolve`, {to: 'PAID', note: 'x'}], ['POST', '/admin/store-files/uploads', {size: 10, contentType: 'application/pdf'}],
-    ['GET', '/admin/store-files/products/x'], ['PUT', '/admin/store-files/products/x', {fileName: null, youtubeUrl: null}]]) {
+    ['GET', '/admin/store-files/products'], ['GET', '/admin/store-files/products/x'], ['PUT', '/admin/store-files/products/x', {fileName: null, youtubeUrl: null}]]) {
     assert.equal((await req(method, path, null, body)).status, 401, path);
     assert.equal((await req(method, path, 'member', body)).status, 403, path);
   }
@@ -118,9 +118,9 @@ test('resend-email requires a paid order and queues a fresh job', DB, async () =
   assert.equal(Number((await db('store_order_email').where({order_id: paid.id, status: 'Pending'}).count().first()).count), 1);
 });
 
-test('reconcile returns 503 when VietQR is not configured', DB, async () => {
+test('reconcile returns 503 when no payment provider is configured', DB, async () => {
   const o = await order();
-  for (const k of ['VIETQR_API_BASE', 'VIETQR_USERNAME']) delete process.env[k];
+  for (const k of ['VIETQR_API_BASE', 'VIETQR_USERNAME', 'SEPAY_WEBHOOK_SECRET']) delete process.env[k];
   const r = await req('POST', `/admin/orders/${o.id}/reconcile`, 'admin', {});
   assert.equal(r.status, 503); assert.equal((await r.json()).code, 'PAYMENT_PROVIDER_NOT_CONFIGURED');
 });
@@ -163,6 +163,21 @@ test('saving a product file verifies the uploaded object is a PDF; YouTube link 
   assert.deepEqual(await r.json(), {productId: pid, fileName: pdf, fileSize: 12, youtubeUrl: 'https://youtu.be/abc'});
   r = await req('PUT', `/admin/store-files/products/${pid}`, 'admin', {fileName: null, youtubeUrl: null});
   assert.deepEqual(await r.json(), {productId: pid, fileName: null, fileSize: null, youtubeUrl: null});
+});
+
+test('store file list returns only products that have a delivery PDF', DB, async () => {
+  const withPdf = await product(), withoutPdf = await product(), videoOnly = await product();
+  const pdf = crypto.randomUUID() + '.pdf';
+  objects.set(pdf, {data: Buffer.from('%PDF-1.7 list'), type: 'application/pdf'});
+  assert.equal((await req('PUT', `/admin/store-files/products/${withPdf}`, 'admin', {fileName: pdf, youtubeUrl: null})).status, 200);
+  assert.equal((await req('PUT', `/admin/store-files/products/${videoOnly}`, 'admin', {fileName: null, youtubeUrl: 'https://youtu.be/abc'})).status, 200);
+  const r = await req('GET', '/admin/store-files/products');
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  const ids = (await r.json()).items.map(item => item.productId);
+  assert.ok(ids.includes(withPdf));
+  assert.ok(!ids.includes(withoutPdf));
+  assert.ok(!ids.includes(videoOnly));
 });
 
 test('fix4: resolve→PAID does not queue a second email while one is pending', DB, async () => {

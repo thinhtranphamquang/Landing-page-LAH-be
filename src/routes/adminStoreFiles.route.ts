@@ -34,6 +34,14 @@ adminStoreFilesRouter.post('/uploads', async (req, res) => {
   } catch { res.status(503).json({ message: 'Chưa thể tải file lên. Kiểm tra bucket riêng tư lah-store-files và khoá dịch vụ.' }); }
 });
 
+// Only products with a delivery PDF, so Admin can flag the ones that would need manual delivery.
+adminStoreFilesRouter.get('/products', async (_req, res) => {
+  try {
+    const rows = await db('product_digital_asset').whereNotNull('file_path').select('product_id', 'file_path', 'file_size', 'youtube_url').orderBy('product_id');
+    res.json({ items: rows.map(row => view(row.product_id, row)) });
+  } catch { res.status(503).json({ message: 'Chưa tải được danh sách file sản phẩm.' }); }
+});
+
 adminStoreFilesRouter.get('/products/:productId', async (req, res) => {
   try {
     if (!await db('product').where({ product_id: req.params.productId }).first()) { res.status(404).json({ message: 'Không tìm thấy sản phẩm.' }); return; }
