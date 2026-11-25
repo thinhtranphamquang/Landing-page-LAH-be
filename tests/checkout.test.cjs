@@ -33,7 +33,7 @@ test('server reprices stale carts, separates digital/physical and never invents 
     const quote=async items=>{const r=await post('/checkout/quote',{items});assert.equal(r.status,200);return r.json();};
     const digital=await quote([{productId:'pdf',quantity:2}]);assert.equal(digital.subtotal,198000);assert.equal(digital.total,198000);assert.equal(digital.shippingFee,0);assert.equal(digital.checkoutAvailable,false);assert.equal(digital.currency,'VND');assert.equal(digital.requiresShipping,false);
     await db('product').where({product_id:'pdf'}).update({price:120000});assert.equal((await quote([{productId:'pdf',quantity:1}])).total,120000);
-    const mixed=await quote([{productId:'pdf',quantity:1},{productId:'book',quantity:1}]);assert.equal(mixed.subtotal,270000);assert.equal(mixed.total,null);assert.equal(mixed.shippingFee,null);assert.equal(mixed.shippingCountry,'VN');assert.deepEqual(mixed.blockers,['PAYMENT_NOT_READY']);assert.equal(mixed.paymentMethod,'vietqr');
+    const mixed=await quote([{productId:'pdf',quantity:1},{productId:'book',quantity:1}]);assert.equal(mixed.subtotal,270000);assert.equal(mixed.total,null);assert.equal(mixed.shippingFee,null);assert.equal(mixed.shippingCountry,'VN');assert.deepEqual(mixed.blockers,['PAYMENT_NOT_READY']);assert.deepEqual(mixed.paymentMethods,[]);
     for(const productId of ['missing','sold-out']) {const r=await post('/checkout/quote',{items:[{productId,quantity:1}]});assert.equal(r.status,409);assert.deepEqual((await r.json()).unavailableIds,[productId]);}
     await assert.rejects(db('product').where({product_id:'pdf'}).update({price:12.5}),{code:'23514'});
     await assert.rejects(db('product').where({product_id:'pdf'}).update({delivery_type:'UNKNOWN'}),{code:'23514'});
