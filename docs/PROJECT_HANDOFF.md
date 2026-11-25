@@ -4,7 +4,15 @@ Cập nhật **25/11/2026**, Asia/Bangkok (UTC+7). Đây là snapshot đã đố
 
 File này và `NEW_DEVICE_SETUP.md` có bản giống nhau trong cả ba repo để clone một repo vẫn có context chung. Khi thay đổi contract/trạng thái chung, cập nhật ba bản trong cùng đợt bàn giao và ghi rõ phần chưa xác minh. Tài liệu repo chỉ phụ thuộc file đã track; không yêu cầu lịch sử chat hoặc file trên máy cũ.
 
-## Cập nhật 25/11/2026 — SePay, phương thức thanh toán thứ hai (nhánh `claude/sepay-payment`, chưa merge)
+## Cập nhật 25/11/2026 (tối) — form sản phẩm digital-only (nhánh `claude/store-product-form`, PR mở, chưa merge)
+
+- **Trạng thái SePay sau merge**: BE #32/FE #33/Admin #15 đã merge 25/11; lên Production qua BE #33 (`release` 8888295) và FE #34 (`release` 2dcd2c6). Migration `20261125090000_payment_providers.sql` **đã áp Supabase** 25/11 (runner `scripts/payment-providers-migrate.cjs --apply`, báo cáo `reports/payment-providers-migration-2026-11-25T10-25-45-145Z.json`) — không chạy lại. Vercel BE Production đã có `SEPAY_*`, `PUBLIC_API_URL`, `CRON_SECRET`; webhook Live SePay đã tạo. Kiểm chứng Production: `/api/sepay/webhook` 401 khi sai chữ ký, `/api/internal/fulfillment-sweep` 401 khi thiếu secret, checkout vẫn 503 (`CHECKOUT_ENABLED` chưa bật — chỉ người dùng bật).
+- **Admin**: form sản phẩm bỏ Hình thức giao hàng, Thông tin giao/nhận, Thông tin tình trạng, Đường dẫn riêng (store chỉ bán digital). Sản phẩm mới tự lưu `DIGITAL`, `Instant delivery`, `PDF sent by email after payment.`, link `/store/product/<slug>` (slug bỏ dấu tiếng Việt); sản phẩm cũ giữ giá trị đã có. Thêm nút **Tải ảnh từ máy** cho sản phẩm. Tải **PDF ngay khi thêm sản phẩm**: file lên kho riêng tư trước, gắn vào sản phẩm sau khi lưu; nếu bước gắn lỗi, modal mở lại chế độ sửa với nút "Gắn file PDF đã tải". Danh sách sản phẩm có nhãn **Thiếu PDF**.
+- **BE**: `GET /api/admin/store-files/products` (admin, chỉ sản phẩm có PDF). `/api/media/:name` công khai thêm ảnh được **bất kỳ sản phẩm** tham chiếu (sản phẩm không có nháp). Migration mới `20261125150000_store_product_images.sql` (thay policy `lah_cms_image_read` trên `storage.objects`, thêm điều kiện `public.product.image_url`) + runner `scripts/store-product-images-migrate.cjs` (audit chỉ đọc; `--apply` khi người dùng duyệt). **Chưa áp cloud** — trước khi áp, ảnh sản phẩm tải lên vẫn 404 công khai.
+- **FE**: ảnh sản phẩm dạng `/api/media/...` được ghép theo `VITE_API_URL`.
+- **Kiểm thử local 25/11**: BE `npm run test:db` 135/135 (DB sạch), `npm test` 79 pass/0 fail; FE build + 52/52, resource-build 3/3; Admin `npm test` 44/44 + build. Test checkout/reconcile không còn phụ thuộc biến SePay trong `.env` máy dev. Chưa xem modal Admin trên trình duyệt (cần phiên Supabase admin thật).
+
+## Cập nhật 25/11/2026 — SePay, phương thức thanh toán thứ hai (nhánh `claude/sepay-payment`, đã merge 25/11)
 
 Quyết định 25/11: khách **chọn phương thức** ở checkout (VietQR, SePay; MoMo sau này). SePay dùng **chung tài khoản MB cá nhân** với VietQR và là nguồn chính cho go-live 30/11 nếu VietQR chưa duyệt. Kế hoạch: BE `docs/superpowers/plans/2026-11-25-sepay-payment.md`.
 

@@ -60,6 +60,7 @@ test('CMS Admin -> PostgreSQL -> Public, publication, media privacy and RLS', {s
     await db.raw('SET search_path TO ??',[schema]);
     const migration=fs.readFileSync('src/database/migrations/004_cms_content.sql','utf8').replaceAll('public.',schema+'.').replaceAll("schemaname='public'",`schemaname='${schema}'`);
     await db.raw(migration);await db.raw(migration);
+    await db.raw(`CREATE TABLE ${schema}.product(product_id text PRIMARY KEY, image_url text NOT NULL)`);
     const {createAdminApi}=await import(pathToFileURL(path.resolve('../Landing-page-LAH-admin/src/services/adminApiCore.js')).href);
     const {createContentApi}=await import(pathToFileURL(path.resolve('../Landing-page-LAH-fe/src/services/contentApiCore.js')).href);
     const adapter=token=>({defaults:{baseURL:base+'/api'},...Object.fromEntries(['get','post','put','delete'].map(method=>[method,async(endpoint,body)=>{
@@ -120,6 +121,11 @@ test('CMS Admin -> PostgreSQL -> Public, publication, media privacy and RLS', {s
     assert.equal((await admin.updateAdminItem('news',news.id,{...news,imageUrl,status:'Draft'})).source,'api');
     assert.equal((await fetch(base+imageUrl)).status,404);
     assert.equal((await fetch(base+imageUrl,{headers:{'If-None-Match':etag,'Cache-Control':'max-age=0'}})).status,404);
+    // Store products have no draft state: an image referenced by any product is public.
+    await db('product').insert({product_id:'qa-product-image',image_url:imageUrl});
+    assert.equal((await fetch(base+imageUrl)).status,200);
+    await db('product').where({product_id:'qa-product-image'}).delete();
+    assert.equal((await fetch(base+imageUrl)).status,404);
     // Malformed upstream bytes are a bad gateway, never a retained image.
     objects.set(imageUrl.split('/').pop(),Buffer.from('<html>not an image</html>'));
     assert.equal((await fetch(base+imageUrl.replace('/api/media/','/api/admin/media/'),{headers:{Authorization:'Bearer admin'}})).status,502);
@@ -147,21 +153,25 @@ test('CMS Admin -> PostgreSQL -> Public, publication, media privacy and RLS', {s
       await trx.raw(`GRANT SELECT,INSERT,UPDATE,DELETE ON ${schema}.objects TO anon,authenticated; GRANT USAGE ON SCHEMA ${schema} TO anon,authenticated`);
       const storageSql=fs.readFileSync('src/database/migrations/005_cms_storage_policies.sql','utf8').replaceAll('storage.',schema+'.').replaceAll('public.cms_content',schema+'.cms_content').replaceAll('auth.jwt()',schema+'.jwt()');
       await trx.raw(storageSql);await trx.raw(storageSql);
-      const names=['11111111-1111-4111-8111-111111111111.png','22222222-2222-4222-8222-222222222222.png'];
-      await trx.raw(`INSERT INTO ${schema}.objects VALUES ('lah-cms',?),('lah-cms',?)`,names);
+      await trx.raw(`GRANT SELECT ON ${schema}.product TO anon,authenticated`);
+      const productSql=fs.readFileSync('src/database/migrations/20261125150000_store_product_images.sql','utf8').replaceAll('storage.',schema+'.').replaceAll('public.cms_content',schema+'.cms_content').replaceAll('public.product',schema+'.product').replaceAll('auth.jwt()',schema+'.jwt()');
+      await trx.raw(productSql);await trx.raw(productSql);
+      const names=['11111111-1111-4111-8111-111111111111.png','22222222-2222-4222-8222-222222222222.png','44444444-4444-4444-8444-444444444444.png'];
+      await trx.raw(`INSERT INTO ${schema}.objects VALUES ('lah-cms',?),('lah-cms',?),('lah-cms',?)`,names);
+      await trx('product').insert({product_id:'qa-policy-product',image_url:'/api/media/'+names[2]});
       await trx('cms_content').where({kind:'news',id:news.id}).update({status:'Draft',data:JSON.stringify({title:'Draft image',imageUrl:'/api/media/'+names[0]})});
       await trx('cms_content').where({kind:'music'}).update({data:JSON.stringify({title:'Public image',imageUrl:'/api/media/'+names[1]})});
       for(const role of ['anon','authenticated']) {
         await trx.raw(`SET LOCAL ROLE ${role}`);
         await trx.raw("SELECT set_config('request.jwt.claims',?,true)",[JSON.stringify({user_metadata:{role:'admin'}})]);
-        assert.deepEqual((await trx('objects')).map(row=>row.name),[names[1]]);
+        assert.deepEqual((await trx('objects')).map(row=>row.name).sort(),[names[1],names[2]]);
         await trx.raw('SAVEPOINT blocked_upload');
         await assert.rejects(trx('objects').insert({bucket_id:'lah-cms',name:'33333333-3333-4333-8333-333333333333.png'}),{code:'42501'});
         await trx.raw('ROLLBACK TO SAVEPOINT blocked_upload');await trx.raw('RESET ROLE');
       }
       await trx.raw('SET LOCAL ROLE authenticated');
       await trx.raw("SELECT set_config('request.jwt.claims',?,true)",[JSON.stringify({app_metadata:{role:'admin'}})]);
-      assert.equal((await trx('objects')).length,2);
+      assert.equal((await trx('objects')).length,3);
       await trx('objects').insert({bucket_id:'lah-cms',name:'33333333-3333-4333-8333-333333333333.png'});
       assert.equal(await trx('objects').delete(),0);
       await trx.raw('RESET ROLE');
