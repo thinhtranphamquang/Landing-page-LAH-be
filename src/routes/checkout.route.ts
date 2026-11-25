@@ -4,7 +4,7 @@ import { publicRateLimit } from '../middlewares/publicRateLimit.mdw';
 import { CartError, priceCart } from '../services/checkoutPricing.service';
 import db from '../utils/db.util';
 import { republishStaleFulfillment } from '../services/orderFulfillmentQueue.service';
-import { checkoutEnabled, createOrder, expireIfDue, findOrderForToken, OrderError, providerForOrder, publicStatus, reconcileOrder } from '../services/order.service';
+import { checkoutEnabled, createOrder, expireIfDue, findOrderForToken, normalisePhone, OrderError, providerForOrder, publicStatus, reconcileOrder } from '../services/order.service';
 import { enabledProviders, getProvider } from '../services/payments/registry';
 import { PAYMENT_METHODS } from '../services/payments/types';
 
@@ -18,6 +18,8 @@ const validCheckout = ajv.compile({ type: 'object', additionalProperties: false,
   customer: { type: 'object', additionalProperties: false, required: ['email', 'fullName'], properties: {
     email: { type: 'string', maxLength: 254, pattern: '^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+$' },
     fullName: { type: 'string', minLength: 1, maxLength: 120, pattern: '^[^\\u0000-\\u001f\\u007f<>]*\\S[^\\u0000-\\u001f\\u007f<>]*$' },
+    // Optional (blank allowed). Digits with common separators; normalisePhone() enforces 9-15 digits.
+    phone: { type: 'string', maxLength: 24, pattern: '^\\s*(\\+?[0-9][0-9 .()-]*[0-9])?\\s*$' },
   } },
 } });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -48,7 +50,7 @@ checkoutRouter.post('/quote', publicRateLimit(60), async (req, res) => {
 checkoutRouter.post('/', publicRateLimit(30), async (req, res) => {
   if (!checkoutEnabled()) { checkoutUnavailable(req, res, () => {}); return; }
   const key = req.get('Idempotency-Key') || '';
-  if (!UUID.test(key) || !validCheckout(req.body) || hasDuplicates(req.body.items)) {
+  if (!UUID.test(key) || !validCheckout(req.body) || hasDuplicates(req.body.items) || normalisePhone(req.body.customer.phone) === false) {
     res.status(400).json({ code: 'INVALID_CHECKOUT', message: 'Check your details and try again.' }); return;
   }
   const method = (req.body as { paymentMethod?: string }).paymentMethod;
