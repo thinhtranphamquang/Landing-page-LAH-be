@@ -170,7 +170,7 @@ test('fix: fulfillment sweep requires CRON_SECRET and dispatches pending jobs', 
     const body = await r.json();
     assert.ok([200, 503].includes(r.status)); assert.notEqual(body.code, 'UNAUTHORIZED'); assert.notEqual(body.code, 'CRON_NOT_CONFIGURED');
     // public schema has no public_media_objects table: the reconcile step reports itself disabled.
-    if (r.status === 200) assert.deepEqual(body.publicMedia, {added: 0, removed: 0, skipped: 0, enabled: false});
+    if (r.status === 200) assert.deepEqual(body.publicMedia, {added: 0, removed: 0, skipped: 0, failed: 0, enabled: false});
   } finally { process.env.RESEND_API_KEY = key; }
 });
 
@@ -227,9 +227,9 @@ test('fulfillment sweep reports public media reconcile and survives its failure'
   process.env.CRON_SECRET = 'cron-secret-test-only-1234567890';
   queue.sweepFulfillment = async () => ({sent: 2, other: 1});
   try {
-    media.reconcilePublicMedia = async () => ({added: 1, removed: 2, skipped: 3, enabled: true});
+    media.reconcilePublicMedia = async () => ({added: 1, removed: 2, skipped: 3, failed: 4, enabled: true});
     let r = await sweep();
-    assert.equal(r.status, 200); assert.deepEqual(await r.json(), {sent: 2, other: 1, publicMedia: {added: 1, removed: 2, skipped: 3, enabled: true}});
+    assert.equal(r.status, 200); assert.deepEqual(await r.json(), {sent: 2, other: 1, publicMedia: {added: 1, removed: 2, skipped: 3, failed: 4, enabled: true}});
     media.reconcilePublicMedia = async () => { throw Object.assign(new Error('postgres://user:secret@db/x'), {code: 'ECONNREFUSED'}); };
     console.error = (...args) => logged.push(args);
     r = await sweep();

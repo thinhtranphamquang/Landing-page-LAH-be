@@ -104,10 +104,24 @@ function logFailure(error: unknown) {
   console.error("public-media sync failed", { code });
 }
 
+// Size and type from metadata, so oversized or mismatched media is skipped without being downloaded.
+// Videos: the upload row (checked against Storage at `complete`). Images: Storage object info.
+async function sourceInfo(ref: MediaRef): Promise<{ size: number; mime: string } | null> {
+  if (ref.source === "lah-cms-video") {
+    const row = await db("cms_video_uploads").where({ name: ref.name }).first("size_bytes", "mime_type");
+    return row ? { size: Number(row.size_bytes), mime: String(row.mime_type) } : null;
+  }
+  const config = storeStorageConfig();
+  const { data } = await axios.get(`${config.base}/object/info/${ref.source}/${ref.name}`, { headers: config.headers, timeout: 10000, maxRedirects: 0 });
+  return { size: Number(data?.size), mime: String(data?.content_type || "").split(";")[0].trim().toLowerCase() };
+}
+
 async function upload(ref: MediaRef): Promise<Outcome> {
   const ext = ref.name.split(".").pop() || "";
   const mime = allowedMime[ext];
   if (!mime) return "skipped";
+  const info = await sourceInfo(ref);
+  if (!info || !(info.size > 0) || info.size > MAX_PUBLIC_BYTES || info.mime !== mime) return "skipped";
   const config = storeStorageConfig();
   let data: Buffer;
   let contentType: string;
@@ -118,6 +132,7 @@ async function upload(ref: MediaRef): Promise<Outcome> {
     data = Buffer.from(response.data);
     contentType = String(response.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
   } catch (error) {
+    // Safety net if the stored object differs from its metadata.
     if (axios.isAxiosError(error) && /maxContentLength/.test(error.message)) return "skipped";
     throw error;
   }
@@ -185,9 +200,11 @@ export async function syncPublicMedia(paths: unknown[]): Promise<void> {
   } catch (error) { logFailure(error); }
 }
 
-// Full diff of the wanted set (from the DB) against the table.
-export async function reconcilePublicMedia(): Promise<{ added: number; removed: number; skipped: number; enabled: boolean }> {
-  if (!await publicMediaEnabled()) return { added: 0, removed: 0, skipped: 0, enabled: false };
+export type ReconcileResult = { added: number; removed: number; skipped: number; failed: number; enabled: boolean };
+
+// Full diff of the wanted set (from the DB) against the table. `failed` counts names whose sync threw (logged by code).
+export async function reconcilePublicMedia(): Promise<ReconcileResult> {
+  if (!await publicMediaEnabled()) return { added: 0, removed: 0, skipped: 0, failed: 0, enabled: false };
   const { rows } = await db.raw(`SELECT data->>'imageUrl' AS path FROM cms_content WHERE status = 'Published'
     UNION SELECT data->>'teaserUrl' FROM cms_content WHERE kind = 'video' AND status = 'Published'
     UNION SELECT image_url FROM product`);
@@ -206,5 +223,5 @@ export async function reconcilePublicMedia(): Promise<{ added: number; removed: 
     ...stale.map(name => ({ name, source: "lah-cms" as const, path: "" }))];
   const outcomes = await settle(refs, tracked, wanted, present);
   const count = (outcome: Outcome) => outcomes.filter(value => value === outcome).length;
-  return { added: count("added"), removed: count("removed"), skipped: count("skipped"), enabled: true };
+  return { added: count("added"), removed: count("removed"), skipped: count("skipped"), failed: count("failed"), enabled: true };
 }
