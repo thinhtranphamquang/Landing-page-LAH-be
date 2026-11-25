@@ -1,0 +1,173 @@
+import axios from "axios";
+import type { Knex } from "knex";
+import db from "../utils/db.util";
+import { storeStorageConfig } from "../utils/storeFiles.util";
+import { videoNamePattern } from "../routes/videoMedia.route";
+
+// Published media is mirrored into a public CDN bucket. An object is there if and only if it is
+// referenced by Published CMS content (videos: upload Ready) or by a product, mirroring the
+// private read policies. Draft media is never uploaded. Writes use the service role (backend only).
+export const PUBLIC_MEDIA_BUCKET = "lah-public-media";
+const MAX_PUBLIC_BYTES = 15 * 1024 * 1024;
+const CACHE_MS = 60000;
+const imageNamePattern = /^[a-f0-9-]{36}\.(png|jpg|webp)$/;
+const allowedMime: Record<string, string> = { png: "image/png", jpg: "image/jpeg", webp: "image/webp", mp4: "video/mp4" };
+const apiHosts = new Set(["api.leeanhhuy.com", "localhost", "127.0.0.1"]);
+
+export type MediaRef = { name: string; source: "lah-cms" | "lah-cms-video"; path: string };
+type Outcome = "added" | "removed" | "skipped" | "unchanged" | "failed";
+
+function supabaseOrigin() {
+  try { return new URL(process.env.SUPABASE_URL || "").origin; } catch { return null; }
+}
+function imageRef(name: string): MediaRef | null {
+  return imageNamePattern.test(name) ? { name, source: "lah-cms", path: `/api/media/${name}` } : null;
+}
+function videoRef(name: string): MediaRef | null {
+  return videoNamePattern.test(name) ? { name, source: "lah-cms-video", path: `/api/video-media/${name}` } : null;
+}
+function relativeRef(path: string): MediaRef | null {
+  if (path.startsWith("/api/media/")) return imageRef(path.slice("/api/media/".length));
+  if (path.startsWith("/api/video-media/")) return videoRef(path.slice("/api/video-media/".length));
+  return null;
+}
+
+// Recognises our own media references; anything else (foreign URLs) returns null and is never synced.
+export function mediaRef(path: unknown): MediaRef | null {
+  if (typeof path !== "string") return null;
+  if (path.startsWith("/")) return relativeRef(path);
+  let url: URL;
+  try { url = new URL(path); } catch { return null; }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || path !== url.origin + url.pathname) return null;
+  const publicPrefix = `/storage/v1/object/public/${PUBLIC_MEDIA_BUCKET}/`;
+  if (url.origin === supabaseOrigin() && url.pathname.startsWith(publicPrefix)) {
+    const name = url.pathname.slice(publicPrefix.length);
+    return imageRef(name) || (name.endsWith(".mp4") ? videoRef(name) : null);
+  }
+  return apiHosts.has(url.hostname) ? relativeRef(url.pathname) : null;
+}
+
+export function normalizeMediaPath(value: unknown): unknown {
+  return mediaRef(value)?.path ?? value;
+}
+
+export function publicMediaUrl(name: string): string {
+  return `${(process.env.SUPABASE_URL || "").replace(/\/$/, "")}/storage/v1/object/public/${PUBLIC_MEDIA_BUCKET}/${name}`;
+}
+
+// Spec §5.3 rule, evaluated in SQL; same conditions as the private read routes/policies.
+export async function wantedNames(names: string[], conn: Knex = db): Promise<Set<string>> {
+  if (!names.length) return new Set();
+  const { rows } = await conn.raw(`SELECT n FROM unnest(?::text[]) AS n WHERE
+    EXISTS (SELECT 1 FROM cms_content c WHERE c.status = 'Published' AND c.data->>'imageUrl' = '/api/media/' || n)
+    OR EXISTS (SELECT 1 FROM cms_content c JOIN cms_video_uploads u ON u.name = n AND u.status = 'Ready'
+      WHERE c.kind = 'video' AND c.status = 'Published' AND c.data->>'teaserUrl' = '/api/video-media/' || n)
+    OR EXISTS (SELECT 1 FROM product p WHERE p.image_url = '/api/media/' || n)`, [names]);
+  return new Set(rows.map((row: { n: string }) => row.n));
+}
+
+let enabledCache: { value: boolean; until: number } | null = null;
+export function resetPublicMediaCacheForTests() { enabledCache = null; }
+
+export async function publicMediaEnabled(): Promise<boolean> {
+  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return false;
+  if (enabledCache && enabledCache.until > Date.now()) return enabledCache.value;
+  try {
+    const { rows } = await db.raw("SELECT to_regclass('public_media_objects') IS NOT NULL AS ok");
+    enabledCache = { value: rows[0]?.ok === true, until: Date.now() + CACHE_MS };
+    return enabledCache.value;
+  } catch { return false; }
+}
+
+function logFailure(error: unknown) {
+  const code = axios.isAxiosError(error) ? (error.response?.status ?? error.code ?? "HTTP") : ((error as { code?: unknown })?.code ?? "UNKNOWN");
+  console.error("public-media sync failed", { code });
+}
+
+async function upload(ref: MediaRef): Promise<Outcome> {
+  const ext = ref.name.split(".").pop() || "";
+  const mime = allowedMime[ext];
+  if (!mime) return "skipped";
+  const config = storeStorageConfig();
+  let data: Buffer;
+  let contentType: string;
+  try {
+    const response = await axios.get(`${config.base}/object/authenticated/${ref.source}/${ref.name}`, {
+      headers: config.headers, responseType: "arraybuffer", timeout: 30000, maxRedirects: 0, maxContentLength: MAX_PUBLIC_BYTES,
+    });
+    data = Buffer.from(response.data);
+    contentType = String(response.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
+  } catch (error) {
+    if (axios.isAxiosError(error) && /maxContentLength/.test(error.message)) return "skipped";
+    throw error;
+  }
+  if (!data.length || data.length > MAX_PUBLIC_BYTES || contentType !== mime) return "skipped";
+  await axios.post(`${config.base}/object/${PUBLIC_MEDIA_BUCKET}/${ref.name}`, data, {
+    headers: { ...config.headers, "content-type": mime, "cache-control": "max-age=604800", "x-upsert": "true" },
+    timeout: 30000, maxRedirects: 0, maxBodyLength: MAX_PUBLIC_BYTES,
+  });
+  await db("public_media_objects").insert({ name: ref.name, source_bucket: ref.source, size_bytes: data.length, synced_at: db.fn.now() })
+    .onConflict("name").merge();
+  return "added";
+}
+
+async function remove(name: string): Promise<Outcome> {
+  const config = storeStorageConfig();
+  await axios.delete(`${config.base}/object/${PUBLIC_MEDIA_BUCKET}`, {
+    headers: config.headers, data: { prefixes: [name] }, timeout: 15000, maxRedirects: 0,
+  });
+  await db("public_media_objects").where({ name }).del();
+  return "removed";
+}
+
+// Each name is handled independently; one failure never blocks the others.
+async function settle(refs: MediaRef[], tracked: Set<string>, wanted: Set<string>): Promise<Outcome[]> {
+  const outcomes: Outcome[] = [];
+  for (const ref of refs) {
+    try {
+      if (wanted.has(ref.name)) outcomes.push(tracked.has(ref.name) ? "unchanged" : await upload(ref));
+      else outcomes.push(tracked.has(ref.name) ? await remove(ref.name) : "unchanged");
+    } catch (error) { logFailure(error); outcomes.push("failed"); }
+  }
+  return outcomes;
+}
+
+async function trackedNames(names?: string[]) {
+  const query = db("public_media_objects").select("name", "source_bucket");
+  if (names) query.whereIn("name", names);
+  return (await query) as { name: string; source_bucket: MediaRef["source"] }[];
+}
+
+// Called after a save commits, with old and new media paths. Never throws.
+export async function syncPublicMedia(paths: unknown[]): Promise<void> {
+  try {
+    if (!await publicMediaEnabled()) return;
+    const refs = [...new Map(paths.map(mediaRef).filter((ref): ref is MediaRef => !!ref).map(ref => [ref.name, ref])).values()];
+    if (!refs.length) return;
+    const names = refs.map(ref => ref.name);
+    const tracked = new Set((await trackedNames(names)).map(row => row.name));
+    await settle(refs, tracked, await wantedNames(names));
+  } catch (error) { logFailure(error); }
+}
+
+// Full diff of the wanted set (from the DB) against the table.
+export async function reconcilePublicMedia(): Promise<{ added: number; removed: number; skipped: number; enabled: boolean }> {
+  if (!await publicMediaEnabled()) return { added: 0, removed: 0, skipped: 0, enabled: false };
+  const { rows } = await db.raw(`SELECT data->>'imageUrl' AS path FROM cms_content WHERE status = 'Published'
+    UNION SELECT data->>'teaserUrl' FROM cms_content WHERE kind = 'video' AND status = 'Published'
+    UNION SELECT image_url FROM product`);
+  // Only exact stored /api paths count, matching the SQL rule in wantedNames.
+  const candidates = new Map<string, MediaRef>();
+  for (const { path } of rows as { path: string | null }[]) {
+    const ref = mediaRef(path);
+    if (ref && ref.path === path) candidates.set(ref.name, ref);
+  }
+  const wanted = await wantedNames([...candidates.keys()]);
+  const trackedRows = await trackedNames();
+  const tracked = new Set(trackedRows.map(row => row.name));
+  const refs = [...[...wanted].map(name => candidates.get(name)!),
+    ...trackedRows.filter(row => !wanted.has(row.name)).map(row => ({ name: row.name, source: row.source_bucket, path: "" }))];
+  const outcomes = await settle(refs, tracked, wanted);
+  const count = (outcome: Outcome) => outcomes.filter(value => value === outcome).length;
+  return { added: count("added"), removed: count("removed"), skipped: count("skipped"), enabled: true };
+}

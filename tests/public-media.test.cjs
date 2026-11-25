@@ -36,3 +36,167 @@ test('public_media_objects migration is idempotent, locked down and constrains r
   }finally{await db.raw('ROLLBACK');}
  });
 });
+
+// ---- publicMedia.service: sync Published media into the public CDN bucket ----
+const http=require('node:http');
+const {before}=require('node:test');
+const svc=()=>require('../dist/services/publicMedia.service');
+const requests=[];const objects=new Map();let storageFail=false,upstream;
+before(async()=>{
+ upstream=http.createServer((req,res)=>{
+  const chunks=[];req.on('data',c=>chunks.push(c));req.on('end',()=>{
+   const body=Buffer.concat(chunks);requests.push({method:req.method,url:req.url,headers:req.headers,body});
+   if(storageFail){res.writeHead(503);res.end('{}');return;}
+   if(req.method==='GET'&&req.url.startsWith('/storage/v1/object/authenticated/')){
+    const object=objects.get(req.url.slice('/storage/v1/object/authenticated/'.length));
+    if(!object){res.writeHead(404);res.end('{}');return;}
+    res.writeHead(200,{'Content-Type':object.mime,'Content-Length':object.bytes.length});res.end(object.bytes);return;
+   }
+   res.writeHead(200,{'Content-Type':'application/json'});res.end(req.method==='DELETE'?'[]':'{"Key":"x"}');
+  });
+ });
+ await new Promise(r=>upstream.listen(0,'127.0.0.1',r));
+ process.env.SUPABASE_URL=`http://127.0.0.1:${upstream.address().port}`;process.env.SUPABASE_SERVICE_ROLE_KEY='service-test-key';
+});
+after(async()=>{await new Promise(r=>upstream.close(r));});
+const uuid=()=>crypto.randomUUID();
+const png=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),Buffer.alloc(24)]);
+const uploads=()=>requests.filter(r=>r.method==='POST');
+const deletes=()=>requests.filter(r=>r.method==='DELETE');
+const reset=()=>{requests.length=0;objects.clear();storageFail=false;svc().resetPublicMediaCacheForTests();};
+async function withMediaSchema(fn){
+ await withSchema(async({schema,migrate})=>{
+  const file=name=>fs.readFileSync('src/database/migrations/'+name,'utf8').replaceAll('public.',schema+'.').replaceAll("schemaname='public'",`schemaname='${schema}'`);
+  await db.raw(file('004_cms_content.sql'));await db.raw(file('20261107101642_cms_video_uploads.sql'));await db.raw(migrate());
+  await db.raw(`CREATE TABLE ${schema}.product(product_id text PRIMARY KEY, image_url text NOT NULL)`);
+  reset();await fn();
+ });
+}
+const errors=async fn=>{const original=console.error,logged=[];console.error=(...args)=>logged.push(args);try{await fn();}finally{console.error=original;}return logged;};
+
+test('mediaRef and normalizeMediaPath recognise only our own media references',()=>{
+ const {mediaRef,normalizeMediaPath,publicMediaUrl,PUBLIC_MEDIA_BUCKET}=svc();
+ const img=good+'.png',vid=good+'.mp4';
+ assert.equal(PUBLIC_MEDIA_BUCKET,'lah-public-media');
+ assert.deepEqual(mediaRef('/api/media/'+img),{name:img,source:'lah-cms',path:'/api/media/'+img});
+ assert.deepEqual(mediaRef('/api/video-media/'+vid),{name:vid,source:'lah-cms-video',path:'/api/video-media/'+vid});
+ assert.deepEqual(mediaRef('/api/video-media/'+good+'.webm'),{name:good+'.webm',source:'lah-cms-video',path:'/api/video-media/'+good+'.webm'});
+ assert.equal(publicMediaUrl(img),`${process.env.SUPABASE_URL}/storage/v1/object/public/lah-public-media/${img}`);
+ assert.equal(normalizeMediaPath(publicMediaUrl(img)),'/api/media/'+img);
+ assert.equal(normalizeMediaPath(publicMediaUrl(vid)),'/api/video-media/'+vid);
+ assert.equal(normalizeMediaPath('https://api.leeanhhuy.com/api/media/'+img),'/api/media/'+img);
+ assert.equal(normalizeMediaPath('http://localhost:3001/api/video-media/'+vid),'/api/video-media/'+vid);
+ for(const value of ['https://evil.example/x.png','https://evil.example/api/media/'+img,'https://evil.example/storage/v1/object/public/lah-public-media/'+img,
+  'https://api.leeanhhuy.com/api/media/'+img+'?x=1','javascript:alert(1)','/api/media/'+good+'.gif',publicMediaUrl(good+'.webm'),'/api/media/'+vid,'/api/video-media/'+img,'']){
+  assert.equal(mediaRef(value),null,value);assert.equal(normalizeMediaPath(value),value);
+ }
+ assert.equal(mediaRef('/api/media/../x'),null);assert.equal(mediaRef(null),null);assert.equal(normalizeMediaPath(42),42);
+});
+
+test('syncPublicMedia uploads Published media and removes it when no longer referenced',{skip:process.env.LAH_DB_TEST!=='1'},async()=>{
+ await withMediaSchema(async()=>{
+  const {syncPublicMedia}=svc();
+  const name=uuid()+'.png',path='/api/media/'+name;objects.set('lah-cms/'+name,{bytes:png,mime:'image/png'});
+  await db('cms_content').insert({kind:'news',id:'a',status:'Published',data:{imageUrl:path}});
+  await syncPublicMedia([path,'https://evil.example/x.png',null]);
+  const [up]=uploads();assert.equal(uploads().length,1);
+  assert.equal(up.url,'/storage/v1/object/lah-public-media/'+name);
+  assert.equal(up.headers['cache-control'],'max-age=604800');assert.equal(up.headers['x-upsert'],'true');assert.equal(up.headers['content-type'],'image/png');
+  assert.equal(up.headers.authorization,'Bearer service-test-key');assert.deepEqual(up.body,png);
+  const row=await db('public_media_objects').where({name}).first();assert.equal(row.source_bucket,'lah-cms');assert.equal(Number(row.size_bytes),png.length);
+  requests.length=0;await syncPublicMedia([path]);assert.equal(requests.length,0,'already synced: no re-upload');
+  await db('cms_content').where({id:'a'}).update({status:'Draft'});
+  await syncPublicMedia([path]);
+  assert.equal(uploads().length,0);assert.equal(deletes().length,1);
+  assert.equal(deletes()[0].url,'/storage/v1/object/lah-public-media');assert.deepEqual(JSON.parse(deletes()[0].body),{prefixes:[name]});
+  assert.equal(await db('public_media_objects').where({name}).first(),undefined);
+ });
+});
+
+test('shared image stays public while a product still references it',{skip:process.env.LAH_DB_TEST!=='1'},async()=>{
+ await withMediaSchema(async()=>{
+  const {syncPublicMedia}=svc();
+  const name=uuid()+'.jpg',path='/api/media/'+name;objects.set('lah-cms/'+name,{bytes:Buffer.from([255,216,255,0,1,2,3,4,5,6,7,8]),mime:'image/jpeg'});
+  await db('cms_content').insert({kind:'news',id:'a',status:'Published',data:{imageUrl:path}});await db('product').insert({product_id:'p',image_url:path});
+  await syncPublicMedia([path]);assert.equal(uploads()[0].headers['content-type'],'image/jpeg');
+  await db('cms_content').where({id:'a'}).update({status:'Draft'});requests.length=0;
+  await syncPublicMedia([path]);
+  assert.equal(deletes().length,0);assert.ok(await db('public_media_objects').where({name}).first());
+ });
+});
+
+test('drafts, unready, oversized and webm teasers are never uploaded',{skip:process.env.LAH_DB_TEST!=='1'},async()=>{
+ await withMediaSchema(async()=>{
+  const {syncPublicMedia,reconcilePublicMedia}=svc();
+  const draft=uuid()+'.png',pending=uuid()+'.mp4',big=uuid()+'.mp4',webm=uuid()+'.webm',wrongMime=uuid()+'.webp';
+  objects.set('lah-cms/'+draft,{bytes:png,mime:'image/png'});objects.set('lah-cms/'+wrongMime,{bytes:png,mime:'text/html'});
+  objects.set('lah-cms-video/'+pending,{bytes:Buffer.alloc(64),mime:'video/mp4'});
+  objects.set('lah-cms-video/'+big,{bytes:Buffer.alloc(16*1024*1024),mime:'video/mp4'});
+  objects.set('lah-cms-video/'+webm,{bytes:Buffer.alloc(64),mime:'video/webm'});
+  const upload=(name,status)=>({name,size_bytes:64,mime_type:name.endsWith('.webm')?'video/webm':'video/mp4',duration_seconds:15,status,created_by:'admin'});
+  await db('cms_video_uploads').insert([upload(pending,'Pending'),upload(big,'Ready'),upload(webm,'Ready')]);
+  await db('cms_content').insert([{kind:'news',id:'d',status:'Draft',data:{imageUrl:'/api/media/'+draft}},{kind:'news',id:'w',status:'Published',data:{imageUrl:'/api/media/'+wrongMime}},
+   ...[pending,big,webm].map((name,i)=>({kind:'video',id:'v'+i,status:'Published',data:{teaserUrl:'/api/video-media/'+name}}))]);
+  const logged=await errors(async()=>{
+   await syncPublicMedia(['/api/media/'+draft,'/api/video-media/'+pending,'/api/video-media/'+big,'/api/video-media/'+webm,'/api/media/'+wrongMime]);
+   assert.deepEqual(await reconcilePublicMedia(),{added:0,removed:0,skipped:3,enabled:true});
+  });
+  assert.deepEqual(logged,[]);assert.equal(uploads().length,0);assert.equal(deletes().length,0);
+  assert.equal((await db('public_media_objects')).length,0);
+  assert.ok(!requests.some(r=>r.url.includes(draft)||r.url.includes(pending)||r.url.includes(webm)),'draft/unready/webm never read');
+ });
+});
+
+test('storage failures are logged without URLs and leave the table unchanged',{skip:process.env.LAH_DB_TEST!=='1'},async()=>{
+ await withMediaSchema(async()=>{
+  const {syncPublicMedia}=svc();
+  const name=uuid()+'.png',path='/api/media/'+name,ok=uuid()+'.png';
+  objects.set('lah-cms/'+name,{bytes:png,mime:'image/png'});
+  await db('cms_content').insert({kind:'news',id:'a',status:'Published',data:{imageUrl:path}});
+  storageFail=true;
+  const logged=await errors(()=>syncPublicMedia([path]));
+  assert.equal((await db('public_media_objects')).length,0);
+  assert.deepEqual(logged,[['public-media sync failed',{code:503}]]);
+  // one failing name does not block the others
+  storageFail=false;objects.set('lah-cms/'+ok,{bytes:png,mime:'image/png'});await db('product').insert({product_id:'p',image_url:'/api/media/'+ok});
+  const missing=uuid()+'.png';await db('product').insert({product_id:'q',image_url:'/api/media/'+missing});
+  const logged2=await errors(()=>syncPublicMedia(['/api/media/'+missing,'/api/media/'+ok]));
+  assert.deepEqual(logged2,[['public-media sync failed',{code:404}]]);
+  assert.deepEqual((await db('public_media_objects')).map(r=>r.name),[ok]);
+ });
+});
+
+test('reconcilePublicMedia adds missing objects and removes stale rows',{skip:process.env.LAH_DB_TEST!=='1'},async()=>{
+ await withMediaSchema(async()=>{
+  const {reconcilePublicMedia}=svc();
+  const news=uuid()+'.webp',teaser=uuid()+'.mp4',prod=uuid()+'.png',stale=uuid()+'.png',kept=uuid()+'.png';
+  const webp=Buffer.concat([Buffer.from('RIFF'),Buffer.alloc(4),Buffer.from('WEBP'),Buffer.alloc(8)]);
+  objects.set('lah-cms/'+news,{bytes:webp,mime:'image/webp'});objects.set('lah-cms-video/'+teaser,{bytes:Buffer.alloc(64),mime:'video/mp4'});objects.set('lah-cms/'+prod,{bytes:png,mime:'image/png'});
+  await db('cms_video_uploads').insert({name:teaser,size_bytes:64,mime_type:'video/mp4',duration_seconds:15,status:'Ready',created_by:'admin'});
+  await db('cms_content').insert([{kind:'news',id:'n',status:'Published',data:{imageUrl:'/api/media/'+news}},{kind:'video',id:'v',status:'Published',data:{teaserUrl:'/api/video-media/'+teaser}},
+   {kind:'music',id:'m',status:'Published',data:{imageUrl:'/api/media/'+kept}}]);
+  await db('product').insert({product_id:'p',image_url:'/api/media/'+prod});
+  await db('public_media_objects').insert([{name:stale,source_bucket:'lah-cms',size_bytes:5},{name:kept,source_bucket:'lah-cms',size_bytes:5}]);
+  assert.deepEqual(await reconcilePublicMedia(),{added:3,removed:1,skipped:0,enabled:true});
+  assert.deepEqual(uploads().map(r=>[r.url.split('/').pop(),r.headers['content-type']]).sort(),[[news,'image/webp'],[prod,'image/png'],[teaser,'video/mp4']].sort());
+  assert.deepEqual(deletes().map(r=>JSON.parse(r.body)),[{prefixes:[stale]}]);
+  assert.deepEqual((await db('public_media_objects').orderBy('name')).map(r=>[r.name,r.source_bucket]),[[kept,'lah-cms'],[news,'lah-cms'],[prod,'lah-cms'],[teaser,'lah-cms-video']].sort((a,b)=>a[0]<b[0]?-1:1));
+  requests.length=0;assert.deepEqual(await reconcilePublicMedia(),{added:0,removed:0,skipped:0,enabled:true});assert.equal(requests.length,0);
+ });
+});
+
+test('public media is disabled without the service key or the table, and makes no requests',{skip:process.env.LAH_DB_TEST!=='1'},async()=>{
+ await withSchema(async({migrate})=>{
+  const {reconcilePublicMedia,syncPublicMedia,publicMediaEnabled}=svc();reset();
+  assert.equal(await publicMediaEnabled(),false,'table missing');
+  await db.raw(migrate());
+  assert.equal(await publicMediaEnabled(),false,'cached for 60 s');
+  svc().resetPublicMediaCacheForTests();assert.equal(await publicMediaEnabled(),true);
+  const key=process.env.SUPABASE_SERVICE_ROLE_KEY;delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  try{
+   assert.deepEqual(await reconcilePublicMedia(),{added:0,removed:0,skipped:0,enabled:false});
+   await syncPublicMedia(['/api/media/'+good+'.png']);
+   assert.equal(requests.length,0);
+  }finally{process.env.SUPABASE_SERVICE_ROLE_KEY=key;}
+ });
+});
