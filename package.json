@@ -14,7 +14,8 @@
     "db:test:up": "docker compose -p lah-baseline-test -f docker-compose.test.yml up -d --wait",
     "db:test:down": "docker compose -p lah-baseline-test -f docker-compose.test.yml down",
     "db:test:setup": "node scripts/setup-test-db.cjs",
-    "db:public-media": "node scripts/public-media-migrate.cjs"
+    "db:public-media": "node scripts/public-media-migrate.cjs",
+    "media:reconcile": "node scripts/public-media-reconcile.cjs"
   },
   "dependencies": {
     "@vercel/queue": "0.11.0",

@@ -45,6 +45,8 @@ const requests=[];const objects=new Map();const bucket=new Set();let storageFail
 before(async()=>{
  upstream=http.createServer((req,res)=>{
   const chunks=[];req.on('data',c=>chunks.push(c));req.on('end',async()=>{
+   // Admin auth for route-level tests; not a Storage request, so never recorded or failed.
+   if(req.url==='/auth/v1/user'){res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({id:'pm-admin',app_metadata:{role:req.headers.authorization==='Bearer admin'?'admin':'member'}}));return;}
    const body=Buffer.concat(chunks);requests.push({method:req.method,url:req.url,headers:req.headers,body});
    if(storageFail){res.writeHead(503);res.end('{}');return;}
    if(req.method==='GET'&&req.url.startsWith('/storage/v1/object/authenticated/')){
@@ -72,11 +74,21 @@ const uploads=()=>requests.filter(r=>r.method==='POST'&&!r.url.includes('/object
 const lists=()=>requests.filter(r=>r.url.includes('/object/list/'));
 const deletes=()=>requests.filter(r=>r.method==='DELETE');
 const reset=()=>{requests.length=0;objects.clear();bucket.clear();storageFail=false;onGet=null;svc().resetPublicMediaCacheForTests();};
-async function withMediaSchema(fn){
+async function withMediaSchema(fn,{fullProduct=false}={}){
  await withSchema(async({schema,migrate})=>{
   const file=name=>fs.readFileSync('src/database/migrations/'+name,'utf8').replaceAll('public.',schema+'.').replaceAll("schemaname='public'",`schemaname='${schema}'`);
   await db.raw(file('004_cms_content.sql'));await db.raw(file('20261107101642_cms_video_uploads.sql'));await db.raw(migrate());
-  await db.raw(`CREATE TABLE ${schema}.product(product_id text PRIMARY KEY, image_url text NOT NULL)`);
+  if(!fullProduct)await db.raw(`CREATE TABLE ${schema}.product(product_id text PRIMARY KEY, image_url text NOT NULL)`);
+  else{
+   // Columns the product routes read and write (create_tables.sql + 007), enum simplified to a CHECK.
+   await db.raw(`CREATE TABLE ${schema}.category(category_id varchar(20) PRIMARY KEY, label varchar(50) NOT NULL)`);
+   await db.raw(`CREATE TABLE ${schema}.product(product_id varchar(100) PRIMARY KEY, category_id varchar(20) NOT NULL REFERENCES ${schema}.category,
+    title text NOT NULL, type text NOT NULL, price numeric(10,2) NOT NULL, delivery_type text NOT NULL CHECK (delivery_type IN ('DIGITAL','PHYSICAL')),
+    status text NOT NULL DEFAULT 'AVAILABLE' CHECK (status IN ('AVAILABLE','PRE_ORDER','SOLD_OUT')), ships_on text NOT NULL, image_url text NOT NULL,
+    availability_note text NOT NULL, description text[] NOT NULL DEFAULT '{}', href text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())`);
+   await db('category').insert({category_id:'music',label:'MUSIC'});
+  }
   reset();await fn();
  });
 }
@@ -240,4 +252,105 @@ test('an unpublish that syncs while an upload is in flight still ends with the o
   assert.equal(uploads().length,1);assert.equal(deletes().length,1);assert.deepEqual(JSON.parse(deletes()[0].body),{prefixes:[name]});
   assert.equal(bucket.has(name),false);assert.equal(await db('public_media_objects').where({name}).first(),undefined);
  });
+});
+
+// ---- Admin writes normalize our media URLs and sync the public bucket after commit ----
+let appServer,apiBase;
+before(async()=>{
+ process.env.SUPABASE_PUBLISHABLE_KEY='public-media-test-key';
+ appServer=http.createServer(require('../dist/index').default);await new Promise(r=>appServer.listen(0,'127.0.0.1',r));
+ apiBase=`http://127.0.0.1:${appServer.address().port}/api`;
+});
+after(async()=>{await new Promise(r=>appServer.close(r));});
+const api=async(method,endpoint,body)=>{
+ const response=await fetch(apiBase+endpoint,{method,headers:{'Content-Type':'application/json',Authorization:'Bearer admin'},...(body===undefined?{}:{body:JSON.stringify(body)})});
+ return {status:response.status,body:await response.json()};
+};
+const uploadedNames=()=>uploads().map(r=>r.url.split('/').pop()).sort();
+const deletedNames=()=>deletes().flatMap(r=>JSON.parse(r.body).prefixes).sort();
+const productBody=(id,image_url)=>({product_id:id,category_id:'music',title:'Songbook',type:'PDF',price:50000,delivery_type:'DIGITAL',ships_on:'Email',image_url,availability_note:'Now',description:['x'],href:'/store'});
+
+test('CMS saves store public/absolute media URLs as /api paths and sync on publish, replace and delete',{skip:process.env.LAH_DB_TEST!=='1'},async()=>{
+ await withMediaSchema(async()=>{
+  const {publicMediaUrl}=svc();
+  const a=uuid()+'.png',b=uuid()+'.webp',teaser=uuid()+'.mp4';
+  objects.set('lah-cms/'+a,{bytes:png,mime:'image/png'});objects.set('lah-cms/'+b,{bytes:png,mime:'image/webp'});
+  objects.set('lah-cms-video/'+teaser,{bytes:Buffer.alloc(64),mime:'video/mp4'});
+  const stored=async id=>(await db('cms_content').where({id}).first()).data;
+  // Draft: normalized, but nothing is uploaded.
+  const created=await api('POST','/admin/news',{id:'n1',title:'News',summary:'Body',imageUrl:'https://api.leeanhhuy.com/api/media/'+a});
+  assert.equal(created.status,201);assert.equal(created.body.imageUrl,'/api/media/'+a);
+  assert.equal((await stored('n1')).imageUrl,'/api/media/'+a);assert.equal(uploads().length,0);
+  // Review Focus 2: PATCH with the public bucket URL stores the /api path; publishing uploads it.
+  const published=await api('PATCH','/admin/news/n1',{status:'Published',imageUrl:publicMediaUrl(a)});
+  assert.equal(published.status,200);assert.equal((await stored('n1')).imageUrl,'/api/media/'+a);
+  assert.deepEqual(uploadedNames(),[a]);assert.equal(deletes().length,0);
+  // Replacing the image uploads the new one and removes the old one.
+  requests.length=0;
+  assert.equal((await api('PUT','/admin/news/n1',{title:'News',summary:'Body',status:'Published',imageUrl:publicMediaUrl(b)})).status,200);
+  assert.equal((await stored('n1')).imageUrl,'/api/media/'+b);
+  assert.deepEqual(uploadedNames(),[b]);assert.deepEqual(deletedNames(),[a]);
+  // Deleting the content removes its image from the public bucket.
+  requests.length=0;
+  assert.equal((await api('DELETE','/admin/news/n1')).status,200);
+  assert.deepEqual(deletedNames(),[b]);assert.equal(uploads().length,0);
+  assert.deepEqual(await db('public_media_objects'),[]);
+  // teaserUrl is normalized too and a Ready teaser is published on save.
+  await db('cms_video_uploads').insert({name:teaser,size_bytes:64,mime_type:'video/mp4',duration_seconds:15,status:'Ready',created_by:'admin'});
+  requests.length=0;
+  const video=await api('POST','/admin/videos',{id:'v1',title:'Clip',status:'Published',videoUrl:'https://youtu.be/upC0R-u8XhQ',teaserUrl:'http://localhost:3001/api/video-media/'+teaser});
+  assert.equal(video.status,201);assert.equal((await stored('v1')).teaserUrl,'/api/video-media/'+teaser);
+  assert.deepEqual(uploadedNames(),[teaser]);
+  // Foreign URLs are stored unchanged and never synced.
+  requests.length=0;
+  assert.equal((await api('POST','/admin/news',{id:'n2',title:'Ext',summary:'x',status:'Published',imageUrl:'https://cdn.example.com/x.png'})).status,201);
+  assert.equal((await stored('n2')).imageUrl,'https://cdn.example.com/x.png');assert.equal(requests.length,0);
+ });
+});
+
+test('product saves store /api image paths and sync old and new images',{skip:process.env.LAH_DB_TEST!=='1'},async()=>{
+ await withMediaSchema(async()=>{
+  const {publicMediaUrl}=svc();
+  const a=uuid()+'.png',b=uuid()+'.png';
+  objects.set('lah-cms/'+a,{bytes:png,mime:'image/png'});objects.set('lah-cms/'+b,{bytes:png,mime:'image/png'});
+  const image=async()=>(await db('product').where({product_id:'p1'}).first()).image_url;
+  const created=await api('POST','/products',productBody('p1','https://api.leeanhhuy.com/api/media/'+a));
+  assert.equal(created.status,201);assert.equal(await image(),'/api/media/'+a);assert.deepEqual(uploadedNames(),[a]);
+  // Review Focus 2: PUT with the public bucket URL; A -> B uploads B and removes A (no one else uses it).
+  requests.length=0;
+  assert.equal((await api('PUT','/products/p1',productBody('p1',publicMediaUrl(b)))).status,200);
+  assert.equal(await image(),'/api/media/'+b);assert.deepEqual(uploadedNames(),[b]);assert.deepEqual(deletedNames(),[a]);
+  // PATCH without an image change makes no Storage writes.
+  requests.length=0;
+  assert.equal((await api('PATCH','/products/p1',{status:'SOLD_OUT'})).status,200);
+  assert.equal(uploads().length+deletes().length,0);
+  // PATCH image_url is normalized as well.
+  assert.equal((await api('PATCH','/products/p1',{image_url:'http://127.0.0.1:3001/api/media/'+a})).status,200);
+  assert.equal(await image(),'/api/media/'+a);assert.deepEqual(uploadedNames(),[a]);assert.deepEqual(deletedNames(),[b]);
+  // Delete removes the image from the public bucket.
+  requests.length=0;
+  assert.equal((await api('DELETE','/products/p1')).status,200);
+  assert.deepEqual(deletedNames(),[a]);assert.deepEqual(await db('public_media_objects'),[]);
+ },{fullProduct:true});
+});
+
+test('a Storage outage never fails CMS or product saves',{skip:process.env.LAH_DB_TEST!=='1'},async()=>{
+ await withMediaSchema(async()=>{
+  const a=uuid()+'.png',b=uuid()+'.png';
+  objects.set('lah-cms/'+a,{bytes:png,mime:'image/png'});objects.set('lah-cms/'+b,{bytes:png,mime:'image/png'});
+  storageFail=true;
+  const logged=await errors(async()=>{
+   assert.equal((await api('POST','/admin/news',{id:'n1',title:'News',summary:'Body',status:'Published',imageUrl:'/api/media/'+a})).status,201);
+   assert.equal((await api('PUT','/admin/news/n1',{title:'News 2',summary:'Body',status:'Published',imageUrl:'/api/media/'+b})).status,200);
+   assert.equal((await api('POST','/products',productBody('p1','/api/media/'+a))).status,201);
+   assert.equal((await api('PUT','/products/p1',{...productBody('p1','/api/media/'+b),title:'Songbook 2'})).status,200);
+  });
+  const news=await db('cms_content').where({id:'n1'}).first();
+  assert.equal(news.data.title,'News 2');assert.equal(news.status,'Published');assert.equal(news.data.imageUrl,'/api/media/'+b);
+  const product=await db('product').where({product_id:'p1'}).first();
+  assert.equal(product.title,'Songbook 2');assert.equal(product.image_url,'/api/media/'+b);
+  assert.ok(logged.length>0);
+  for(const entry of logged)assert.deepEqual(entry,['public-media sync failed',{code:503}]);
+  assert.deepEqual(await db('public_media_objects'),[]);
+ },{fullProduct:true});
 });

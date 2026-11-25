@@ -169,6 +169,8 @@ test('fix: fulfillment sweep requires CRON_SECRET and dispatches pending jobs', 
     const r = await sweep('Bearer cron-secret-test-only-1234567890');
     const body = await r.json();
     assert.ok([200, 503].includes(r.status)); assert.notEqual(body.code, 'UNAUTHORIZED'); assert.notEqual(body.code, 'CRON_NOT_CONFIGURED');
+    // public schema has no public_media_objects table: the reconcile step reports itself disabled.
+    if (r.status === 200) assert.deepEqual(body.publicMedia, {added: 0, removed: 0, skipped: 0, enabled: false});
   } finally { process.env.RESEND_API_KEY = key; }
 });
 
@@ -214,4 +216,31 @@ test('nit2: fulfillment sweep stops when its time budget is used up', async () =
   let clock = 0, calls = 0;
   const result = await sweepFulfillment(async () => { calls++; clock += 15_000; return 'sent'; }, 20, {budgetMs: 40_000, now: () => clock});
   assert.equal(calls, 3); assert.deepEqual(result, {sent: 3, other: 0});
+});
+
+test('fulfillment sweep reports public media reconcile and survives its failure', async () => {
+  // The route looks both services up at call time, so stubbing the exports isolates it from DB, Resend and Storage.
+  const queue = require('../dist/services/orderFulfillmentQueue.service'), media = require('../dist/services/publicMedia.service');
+  const original = {sweep: queue.sweepFulfillment, reconcile: media.reconcilePublicMedia, secret: process.env.CRON_SECRET, error: console.error};
+  const sweep = () => fetch(`${base}/api/internal/fulfillment-sweep`, {headers: {Authorization: 'Bearer cron-secret-test-only-1234567890'}});
+  const logged = [];
+  process.env.CRON_SECRET = 'cron-secret-test-only-1234567890';
+  queue.sweepFulfillment = async () => ({sent: 2, other: 1});
+  try {
+    media.reconcilePublicMedia = async () => ({added: 1, removed: 2, skipped: 3, enabled: true});
+    let r = await sweep();
+    assert.equal(r.status, 200); assert.deepEqual(await r.json(), {sent: 2, other: 1, publicMedia: {added: 1, removed: 2, skipped: 3, enabled: true}});
+    media.reconcilePublicMedia = async () => { throw Object.assign(new Error('postgres://user:secret@db/x'), {code: 'ECONNREFUSED'}); };
+    console.error = (...args) => logged.push(args);
+    r = await sweep();
+    assert.equal(r.status, 200); assert.deepEqual(await r.json(), {sent: 2, other: 1, publicMedia: {error: 'RECONCILE_FAILED'}});
+    assert.deepEqual(logged, [['public-media reconcile failed', {code: 'ECONNREFUSED'}]]);
+    // A failed sweep keeps its own 503 response.
+    queue.sweepFulfillment = async () => { throw new Error('down'); };
+    r = await sweep();
+    assert.equal(r.status, 503); assert.deepEqual(await r.json(), {code: 'SWEEP_FAILED'});
+  } finally {
+    console.error = original.error; queue.sweepFulfillment = original.sweep; media.reconcilePublicMedia = original.reconcile;
+    if (original.secret === undefined) delete process.env.CRON_SECRET; else process.env.CRON_SECRET = original.secret;
+  }
 });
