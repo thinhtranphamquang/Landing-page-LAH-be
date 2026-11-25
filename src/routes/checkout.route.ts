@@ -60,11 +60,11 @@ checkoutRouter.post('/', publicRateLimit(30), async (req, res) => {
   } catch (error) {
     if (error instanceof CartError) {
       if (error.code === 'CART_CHANGED') res.status(409).json({ code: error.code, unavailableIds: error.unavailableIds, message: CART_CHANGED_MESSAGE });
-      else res.status(409).json({ code: error.code, message: error.code === 'PHYSICAL_NOT_SUPPORTED' ? 'Only digital products can be bought online right now.' : error.code === 'AMOUNT_TOO_LARGE' ? 'This order is above the VietQR payment limit. Please split it into smaller orders.' : 'This order has no amount to pay.' });
+      else res.status(409).json({ code: error.code, message: error.code === 'PHYSICAL_NOT_SUPPORTED' ? 'Only digital products can be bought online right now.' : error.code === 'AMOUNT_TOO_LARGE' ? 'This order is above the payment limit. Please split it into smaller orders.' : 'This order has no amount to pay.' });
       return;
     }
     if (error instanceof OrderError) {
-      if (error.code === 'QR_UNAVAILABLE') res.status(502).json({ code: error.code, message: 'Could not create the VietQR payment. No money was taken. Please try again.' });
+      if (error.code === 'QR_UNAVAILABLE') res.status(502).json({ code: error.code, message: 'Could not create the QR payment. No money was taken. Please try again.' });
       else res.status(409).json({ code: error.code, message: 'Your order is being created. Please wait a moment.' });
       return;
     }

@@ -99,6 +99,9 @@ test('email html escapes product titles and customer name', () => {
   assert.equal(p.html.includes('<script>'), false); assert.equal(p.html.includes('<b>PDF'), false);
   assert.ok(p.html.includes('Fan &lt;script&gt;')); assert.ok(p.html.includes('&amp; &quot;more&quot;'));
   assert.ok(p.text.includes('50.000 VND') || p.text.includes('50,000 VND'));
+  // One template for every provider (VietQR, SePay): never name a payment gateway.
+  assert.ok(p.text.includes('We received your payment for order LAH0000000001'));
+  assert.equal(/VietQR|SePay/i.test(p.text + p.html), false);
 });
 
 test('download redirects to a 60s signed URL signed with the service key, then enforces expiry and max downloads', DB, async () => {
