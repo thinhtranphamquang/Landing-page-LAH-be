@@ -41,13 +41,14 @@ test('public_media_objects migration is idempotent, locked down and constrains r
 const http=require('node:http');
 const {before}=require('node:test');
 const svc=()=>require('../dist/services/publicMedia.service');
-const requests=[];const objects=new Map();const bucket=new Set();let storageFail=false,upstream;
+const requests=[];const objects=new Map();const bucket=new Set();let storageFail=false,upstream,onGet=null;
 before(async()=>{
  upstream=http.createServer((req,res)=>{
-  const chunks=[];req.on('data',c=>chunks.push(c));req.on('end',()=>{
+  const chunks=[];req.on('data',c=>chunks.push(c));req.on('end',async()=>{
    const body=Buffer.concat(chunks);requests.push({method:req.method,url:req.url,headers:req.headers,body});
    if(storageFail){res.writeHead(503);res.end('{}');return;}
    if(req.method==='GET'&&req.url.startsWith('/storage/v1/object/authenticated/')){
+    if(onGet){const hook=onGet;onGet=null;await hook(req);}
     const object=objects.get(req.url.slice('/storage/v1/object/authenticated/'.length));
     if(!object){res.writeHead(404);res.end('{}');return;}
     res.writeHead(200,{'Content-Type':object.mime,'Content-Length':object.bytes.length});res.end(object.bytes);return;
@@ -70,7 +71,7 @@ const png=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),Buffer.alloc(24
 const uploads=()=>requests.filter(r=>r.method==='POST'&&!r.url.includes('/object/list/'));
 const lists=()=>requests.filter(r=>r.url.includes('/object/list/'));
 const deletes=()=>requests.filter(r=>r.method==='DELETE');
-const reset=()=>{requests.length=0;objects.clear();bucket.clear();storageFail=false;svc().resetPublicMediaCacheForTests();};
+const reset=()=>{requests.length=0;objects.clear();bucket.clear();storageFail=false;onGet=null;svc().resetPublicMediaCacheForTests();};
 async function withMediaSchema(fn){
  await withSchema(async({schema,migrate})=>{
   const file=name=>fs.readFileSync('src/database/migrations/'+name,'utf8').replaceAll('public.',schema+'.').replaceAll("schemaname='public'",`schemaname='${schema}'`);
@@ -225,5 +226,18 @@ test('public media is disabled without the service key or the table, and makes n
    await syncPublicMedia(['/api/media/'+good+'.png']);
    assert.equal(requests.length,0);
   }finally{process.env.SUPABASE_SERVICE_ROLE_KEY=key;}
+ });
+});
+
+test('an unpublish that syncs while an upload is in flight still ends with the object removed',{skip:process.env.LAH_DB_TEST!=='1'},async()=>{
+ await withMediaSchema(async()=>{
+  const {syncPublicMedia}=svc();
+  const name=uuid()+'.png',path='/api/media/'+name;objects.set('lah-cms/'+name,{bytes:png,mime:'image/png'});
+  await db('cms_content').insert({kind:'news',id:'a',status:'Published',data:{imageUrl:path}});
+  // Between sync A's private GET and its public POST: the admin unpublishes and sync B runs (no row yet -> no DELETE).
+  onGet=async()=>{await db('cms_content').where({id:'a'}).update({status:'Draft'});await syncPublicMedia([path]);assert.equal(deletes().length,0);};
+  await syncPublicMedia([path]);
+  assert.equal(uploads().length,1);assert.equal(deletes().length,1);assert.deepEqual(JSON.parse(deletes()[0].body),{prefixes:[name]});
+  assert.equal(bucket.has(name),false);assert.equal(await db('public_media_objects').where({name}).first(),undefined);
  });
 });

@@ -108,6 +108,8 @@ async function upload(ref: MediaRef): Promise<Outcome> {
   });
   await db("public_media_objects").insert({ name: ref.name, source_bucket: ref.source, size_bytes: data.length, synced_at: db.fn.now() })
     .onConflict("name").merge();
+  // Re-check after the write: an unpublish whose sync ran mid-upload saw no row and left the object alone.
+  if (!(await wantedNames([ref.name])).has(ref.name)) return remove(ref.name);
   return "added";
 }
 
