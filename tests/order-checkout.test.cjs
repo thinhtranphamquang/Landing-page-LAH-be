@@ -151,7 +151,7 @@ test('quote reports vietqr and opens checkout only for digital carts when enable
   enable(); await fixtures();
   const quote = async items => (await fetch(base + '/checkout/quote', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({items})})).json();
   const digital = await quote([{productId: ids.pdf, quantity: 1}]);
-  assert.equal(digital.paymentMethod, 'vietqr'); assert.equal(digital.checkoutAvailable, true); assert.deepEqual(digital.blockers, []);
+  assert.deepEqual(digital.paymentMethods, [{id: 'VIETQR', label: 'VietQR'}]); assert.equal(digital.checkoutAvailable, true); assert.deepEqual(digital.blockers, []);
   const mixed = await quote([{productId: ids.pdf, quantity: 1}, {productId: ids.book, quantity: 1}]);
   assert.equal(mixed.checkoutAvailable, false); assert.ok(mixed.blockers.includes('PHYSICAL_NOT_SUPPORTED'));
   process.env.CHECKOUT_ENABLED = 'false';
@@ -228,12 +228,51 @@ test('nit4: an order superseded while its QR was being created fails cleanly, no
   const {createOrder} = require('../dist/services/order.service');
   const errors = []; const original = console.error; console.error = m => errors.push(String(m));
   try {
-    const client = {generateQr: async ({orderCode}) => {
+    const client = {method: 'VIETQR', label: 'VietQR', findPaidTransactions: async () => [], createPayment: async ({orderCode}) => {
       await db('store_order').where({order_code: orderCode}).update({status: 'PAYMENT_INIT_FAILED', review_reason: 'QR_NOT_CREATED'});
-      return {qrCode: 'QR', qrLink: null, bankCode: 'MB', bankName: 'MB', bankAccount: '0123456789', userBankName: 'LEE ANH HUY', transactionRefId: null};
+      return {qrCode: 'QR', qrLink: null, bankCode: 'MB', bankName: 'MB', bankAccount: '0123456789', accountName: 'LEE ANH HUY', providerRef: null};
     }};
     await assert.rejects(createOrder({items: [{productId: ids.pdf, quantity: 1}], customer}, crypto.randomUUID(), client), {code: 'QR_UNAVAILABLE'});
   } finally { console.error = original; }
   assert.ok(errors.some(e => e.includes('order_superseded_during_qr')), errors.join('|'));
   assert.equal(errors.some(e => e.includes('vietqr_generate_failed')), false);
+});
+
+
+function enableSepay() {
+  Object.assign(process.env, {SEPAY_WEBHOOK_SECRET: 'sepay-webhook-secret-test-only', SEPAY_BANK_BIN: '970422', SEPAY_BANK_ACCOUNT: '0987654321', SEPAY_ACCOUNT_NAME: 'LEE ANH HUY', SEPAY_BANK_NAME: 'MB Bank'});
+}
+function disableSepay() { for (const k of ['SEPAY_WEBHOOK_SECRET', 'SEPAY_BANK_BIN', 'SEPAY_BANK_ACCOUNT', 'SEPAY_ACCOUNT_NAME', 'SEPAY_BANK_NAME']) delete process.env[k]; }
+
+test('sepay: quote lists every enabled payment method in display order', {skip: !DB}, async () => {
+  enable(); enableSepay(); await fixtures();
+  try {
+    const q = await (await fetch(base + '/checkout/quote', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({items: [{productId: ids.pdf, quantity: 1}]})})).json();
+    assert.deepEqual(q.paymentMethods, [{id: 'VIETQR', label: 'VietQR'}, {id: 'SEPAY', label: 'SePay'}]);
+    assert.equal(q.checkoutAvailable, true);
+  } finally { disableSepay(); }
+});
+
+test('sepay: order with paymentMethod SEPAY gets a locally built QR, no VietQR call, and stores the method', {skip: !DB}, async () => {
+  enable(); enableSepay(); await fixtures();
+  try {
+    const before = qrCalls().length;
+    const r = await checkout({items: [{productId: ids.pdf, quantity: 1}], customer, acceptTerms: true, paymentMethod: 'SEPAY'});
+    assert.equal(r.status, 201);
+    const o = await r.json();
+    assert.equal(o.paymentMethod, 'SEPAY'); assert.equal(o.bank.bankAccount, '0987654321'); assert.equal(o.bank.bankName, 'MB Bank');
+    assert.ok(o.qrCode.startsWith('000201010212')); assert.ok(o.qrCode.includes(o.orderCode));
+    assert.equal(qrCalls().length, before);
+    assert.equal((await db('store_order').where({id: o.orderId}).first()).payment_method, 'SEPAY');
+  } finally { disableSepay(); }
+});
+
+test('sepay: a disabled or unknown payment method is refused', {skip: !DB}, async () => {
+  enable(); disableSepay(); await fixtures();
+  let r = await checkout({items: [{productId: ids.pdf, quantity: 1}], customer, acceptTerms: true, paymentMethod: 'SEPAY'});
+  assert.equal(r.status, 409); assert.equal((await r.json()).code, 'PAYMENT_METHOD_UNAVAILABLE');
+  r = await checkout({items: [{productId: ids.pdf, quantity: 1}], customer, acceptTerms: true, paymentMethod: 'PAYPAL'});
+  assert.equal(r.status, 400);
+  r = await checkout({items: [{productId: ids.pdf, quantity: 1}], customer, acceptTerms: true});
+  assert.equal(r.status, 201); assert.equal((await r.json()).paymentMethod, 'VIETQR'); // default = first enabled
 });

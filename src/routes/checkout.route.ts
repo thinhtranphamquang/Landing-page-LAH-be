@@ -4,7 +4,9 @@ import { publicRateLimit } from '../middlewares/publicRateLimit.mdw';
 import { CartError, priceCart } from '../services/checkoutPricing.service';
 import db from '../utils/db.util';
 import { republishStaleFulfillment } from '../services/orderFulfillmentQueue.service';
-import { checkoutEnabled, createOrder, defaultVietqrClient, expireIfDue, findOrderForToken, OrderError, publicStatus, reconcileOrder } from '../services/order.service';
+import { checkoutEnabled, createOrder, expireIfDue, findOrderForToken, OrderError, providerForOrder, publicStatus, reconcileOrder } from '../services/order.service';
+import { enabledProviders, getProvider } from '../services/payments/registry';
+import { PAYMENT_METHODS } from '../services/payments/types';
 
 const itemsSchema = { type: 'array', minItems: 1, maxItems: 20, items: { type: 'object', additionalProperties: false, required: ['productId', 'quantity'], properties: {
   productId: { type: 'string', pattern: '^[a-z0-9-]{1,100}$' }, quantity: { type: 'integer', minimum: 1, maximum: 99 },
@@ -12,7 +14,7 @@ const itemsSchema = { type: 'array', minItems: 1, maxItems: 20, items: { type: '
 const ajv = new Ajv();
 const validQuote = ajv.compile({ type: 'object', additionalProperties: false, required: ['items'], properties: { items: itemsSchema } });
 const validCheckout = ajv.compile({ type: 'object', additionalProperties: false, required: ['items', 'customer', 'acceptTerms'], properties: {
-  items: itemsSchema, acceptTerms: { const: true },
+  items: itemsSchema, acceptTerms: { const: true }, paymentMethod: { enum: PAYMENT_METHODS },
   customer: { type: 'object', additionalProperties: false, required: ['email', 'fullName'], properties: {
     email: { type: 'string', maxLength: 254, pattern: '^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+$' },
     fullName: { type: 'string', minLength: 1, maxLength: 120, pattern: '^[^\\u0000-\\u001f\\u007f<>]*\\S[^\\u0000-\\u001f\\u007f<>]*$' },
@@ -36,7 +38,7 @@ checkoutRouter.post('/quote', publicRateLimit(60), async (req, res) => {
     const blockers = checkoutEnabled() ? (cart.requiresShipping ? ['PHYSICAL_NOT_SUPPORTED'] : cart.subtotal <= 0 ? ['FREE_ORDER_NOT_SUPPORTED'] : cart.subtotal > 99_999_999 ? ['AMOUNT_TOO_LARGE'] : []) : ['PAYMENT_NOT_READY'];
     res.json({ currency: 'VND', items: cart.items, subtotal: cart.subtotal, shippingFee: cart.requiresShipping ? null : 0, total: cart.requiresShipping ? null : cart.subtotal,
       requiresShipping: cart.requiresShipping, shippingCountry: cart.requiresShipping ? 'VN' : null, requiresDigitalDelivery: cart.requiresDigitalDelivery,
-      paymentMethod: 'vietqr', checkoutAvailable: blockers.length === 0, blockers });
+      paymentMethods: checkoutEnabled() ? enabledProviders().map(p => ({ id: p.method, label: p.label })) : [], checkoutAvailable: blockers.length === 0, blockers });
   } catch (error) {
     if (error instanceof CartError) { res.status(409).json({ code: error.code, unavailableIds: error.unavailableIds, message: CART_CHANGED_MESSAGE }); return; }
     res.status(503).json({ code: 'QUOTE_UNAVAILABLE', message: 'Unable to check your cart. Please retry.' });
@@ -44,14 +46,16 @@ checkoutRouter.post('/quote', publicRateLimit(60), async (req, res) => {
 });
 
 checkoutRouter.post('/', publicRateLimit(30), async (req, res) => {
-  const client = checkoutEnabled() ? defaultVietqrClient() : null;
-  if (!client) { checkoutUnavailable(req, res, () => {}); return; }
+  if (!checkoutEnabled()) { checkoutUnavailable(req, res, () => {}); return; }
   const key = req.get('Idempotency-Key') || '';
   if (!UUID.test(key) || !validCheckout(req.body) || hasDuplicates(req.body.items)) {
     res.status(400).json({ code: 'INVALID_CHECKOUT', message: 'Check your details and try again.' }); return;
   }
+  const method = (req.body as { paymentMethod?: string }).paymentMethod;
+  const provider = method ? getProvider(method) : enabledProviders()[0];
+  if (!provider) { res.status(409).json({ code: 'PAYMENT_METHOD_UNAVAILABLE', message: 'This payment method is not available right now. Choose another one.' }); return; }
   try {
-    const { created, order } = await createOrder(req.body, key, client);
+    const { created, order } = await createOrder(req.body, key, provider);
     res.status(created ? 201 : 200).json(order);
   } catch (error) {
     if (error instanceof CartError) {
@@ -74,7 +78,7 @@ checkoutRouter.get('/orders/:orderId', publicRateLimit(120), async (req, res) =>
     if (!row) { res.status(404).json({ code: 'ORDER_NOT_FOUND' }); return; }
     let current = row;
     // Webhook may have been missed: after 60s, ask VietQR directly (throttled per order inside reconcileOrder).
-    const client = defaultVietqrClient();
+    const client = providerForOrder(row);
     const expiring = row.status === 'PENDING_PAYMENT' && new Date(row.expires_at).getTime() <= Date.now();
     if (client && (expiring || (['PENDING_PAYMENT', 'EXPIRED'].includes(row.status) && Date.now() - new Date(row.created_at).getTime() > 60_000))) {
       // Always ask VietQR once before declaring an order expired: the webhook may be late or lost.

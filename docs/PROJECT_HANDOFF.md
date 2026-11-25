@@ -1,8 +1,19 @@
 # LAH — Bàn giao hiện trạng liên repo
 
-Cập nhật **24/11/2026**, Asia/Bangkok (UTC+7). Đây là snapshot đã đối chiếu source/Git và bằng chứng triển khai ghi dưới đây; không phải trạng thái cloud trực tiếp. Đọc cùng `../AGENTS.md`, `../PROJECT_CONTEXT.md` và `NEW_DEVICE_SETUP.md`.
+Cập nhật **25/11/2026**, Asia/Bangkok (UTC+7). Đây là snapshot đã đối chiếu source/Git và bằng chứng triển khai ghi dưới đây; không phải trạng thái cloud trực tiếp. Đọc cùng `../AGENTS.md`, `../PROJECT_CONTEXT.md` và `NEW_DEVICE_SETUP.md`.
 
 File này và `NEW_DEVICE_SETUP.md` có bản giống nhau trong cả ba repo để clone một repo vẫn có context chung. Khi thay đổi contract/trạng thái chung, cập nhật ba bản trong cùng đợt bàn giao và ghi rõ phần chưa xác minh. Tài liệu repo chỉ phụ thuộc file đã track; không yêu cầu lịch sử chat hoặc file trên máy cũ.
+
+## Cập nhật 25/11/2026 — SePay, phương thức thanh toán thứ hai (nhánh `claude/sepay-payment`, chưa merge)
+
+Quyết định 25/11: khách **chọn phương thức** ở checkout (VietQR, SePay; MoMo sau này). SePay dùng **chung tài khoản MB cá nhân** với VietQR và là nguồn chính cho go-live 30/11 nếu VietQR chưa duyệt. Kế hoạch: BE `docs/superpowers/plans/2026-11-25-sepay-payment.md`.
+
+- **BE**: lớp nhà cung cấp `src/services/payments/` (VietQR bọc client cũ; SePay tự tạo QR NAPAS/EMVCo có CRC, không gọi dịch vụ ngoài); webhook `POST /api/sepay/webhook` (HMAC-SHA256 trên raw body, gắn trước `express.json()`, phản hồi `{"success": true}`); `POST /api/checkout` nhận `paymentMethod`, quote trả `paymentMethods`; đối soát theo nhà cung cấp của đơn (SePay qua `GET https://userapi.sepay.vn/v2/transactions`, cần `SEPAY_API_TOKEN`). Một lần chuyển khoản được cả hai bên báo thì bên đến sau ghi `SAME_PAYMENT`.
+- **Migration mới `20261125090000_payment_providers.sql`** (runner `scripts/payment-providers-migrate.cjs`): `store_order.payment_method`, cho phép provider `SEPAY`. **Chưa áp lên Supabase** — chỉ áp khi người dùng duyệt, sau khi merge.
+- **FE**: ô chọn phương thức (chỉ hiện khi bật ≥ 2), khung QR ghi tên phương thức. **Admin**: hiện phương thức đơn và nhà cung cấp giao dịch.
+- **Env BE mới**: `SEPAY_WEBHOOK_SECRET`, `SEPAY_BANK_BIN` (`970422`), `SEPAY_BANK_ACCOUNT`, `SEPAY_ACCOUNT_NAME`, `SEPAY_BANK_NAME`, `SEPAY_API_TOKEN` (tuỳ chọn, toàn quyền), `SEPAY_API_BASE`.
+- **SePay dashboard** (người dùng): đã liên kết MB 25/11; còn cấu hình mã thanh toán (tiền tố `LAH`, hậu tố 10 "Số và chữ"), Test mode, webhook thật trỏ `https://api.leeanhhuy.com/api/sepay/webhook`.
+- **Kiểm thử local 25/11**: BE `npm run test:db` 134/134 (DB sạch), `npm test` 79 pass/0 fail; FE build + 51/51, resource-build 3/3; Admin 41/41 + build. Browser QA FE với BE local: chọn SePay → QR → webhook ký HMAC giả lập → "Payment received". Chưa thử với SePay Test mode/thật.
 
 ## Cập nhật 24/11/2026 — VietQR checkout (PR mở, chưa merge)
 
