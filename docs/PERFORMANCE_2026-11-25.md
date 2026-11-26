@@ -2,7 +2,7 @@
 
 ## Phạm vi và trạng thái
 
-Nhánh `claude/media-performance` ở cả ba repo, **chưa merge, chưa deploy, chưa áp gì lên cloud**. Code cuối: BE `730d684` (26/11: reconcile tự upload lại object bị mất khỏi bucket, ngân sách thời gian cho cron; trước đó `41c8da6` fix sau review tổng: `failed`, bỏ qua file quá lớn trước khi tải; và `da29cd0`), Admin `7645c5f`, FE `f194edc` (commit tài liệu nằm sau các SHA này). Baseline: Admin/FE từ `origin/main`, BE sau commit spec/plan `742a331`/`6441e0c`. Spec: `docs/superpowers/specs/2026-11-25-media-load-performance-design.md`.
+**Đã rollout lên Production ngày 26/11/2026** (xem mục "Trạng thái rollout 26/11" bên dưới). Nhánh `claude/media-performance` ở cả ba repo đã merge vào `main` (BE `7909e07`, Admin `08de78a`, FE `c4a0c91`) và `release` (BE `2273d93`, FE `52e4d79`). Code cuối: BE `730d684` (26/11: reconcile tự upload lại object bị mất khỏi bucket, ngân sách thời gian cho cron; trước đó `41c8da6` fix sau review tổng: `failed`, bỏ qua file quá lớn trước khi tải; và `da29cd0`), Admin `7645c5f`, FE `f194edc` (commit tài liệu nằm sau các SHA này). Baseline: Admin/FE từ `origin/main`, BE sau commit spec/plan `742a331`/`6441e0c`. Spec: `docs/superpowers/specs/2026-11-25-media-load-performance-design.md`.
 
 **Thay đổi có chủ đích so với quy định cũ** (người dùng quyết định 25/11): media đã Published không còn chỉ đi qua route private + signed redirect nữa. Quy định "media chỉ private" trong `PERFORMANCE_2026-11-18.md` được thay bằng mô hình dưới đây cho **media Published và ảnh sản phẩm**; Draft thì không bao giờ vào bucket public.
 
@@ -25,12 +25,23 @@ Không bước nào dưới đây do trợ lý tự chạy. Hai lệnh `db:publi
 
 1. **Release Admin trước.** Đầu ra đã nén (MP4 < 15 MB, faststart) vẫn được BE cũ chấp nhận, nên không có khoảng gãy. Nếu release BE trước, Admin cũ sẽ bị chặn khi gửi file gốc.
 2. **Tạo bucket** trên Supabase Dashboard (Storage): tên `lah-public-media`, **public = true**, giới hạn file **15 MiB**, MIME cho phép `image/png, image/jpeg, image/webp, video/mp4`. **Không** thêm policy ghi nào (chỉ BE ghi bằng service role). Không tạo bằng SQL trực tiếp.
-3. **Migration:** `npm run db:public-media` (audit chỉ đọc, xem báo cáo) rồi `npm run db:public-media -- --apply`. Runner kiểm tra bucket tồn tại và public, ghi báo cáo vào `reports/` (không commit). Chỉ chạy một lần.
+3. **Migration** (trong thư mục `Landing-page-LAH-be`, không phải thư mục gốc workspace): `npm run db:public-media` (audit chỉ đọc, xem báo cáo) rồi **`node scripts/public-media-migrate.cjs --apply`**. Không dùng `npm run db:public-media -- --apply` trên Windows PowerShell 5.1: PowerShell nuốt dấu `--` nên `--apply` không tới script và lệnh chỉ chạy lại audit (dòng `> node scripts/public-media-migrate.cjs` in ra không có `--apply`, kết quả vẫn `tableExists: false`). Apply thành công in `{"committed":true,"report":"reports/public-media-migration-…json",…}`. Runner kiểm tra bucket tồn tại và public, ghi báo cáo vào `reports/` (không commit). Chỉ chạy một lần.
 4. **Release BE.** Cần `SUPABASE_SERVICE_ROLE_KEY` đã có sẵn trong env BE (dùng từ checkout PDF). Không đưa key vào Vite.
-5. **Chạy `npm run media:reconcile` một lần** (hoặc chờ cron 02:00 UTC = 09:00 giờ Việt Nam) để đưa nội dung Published hiện có vào bucket public. Lệnh build rồi in `added/removed/skipped/failed/pending/enabled` (chạy tay không có giới hạn thời gian nên `pending` luôn 0); **phải thấy `enabled: true` và `failed: 0`**. `enabled: false` (thiếu `SUPABASE_URL`/`SUPABASE_SERVICE_ROLE_KEY`, chưa có bảng hoặc không kết nối được DB) hay `failed > 0` đều thoát mã lỗi: sửa nguyên nhân rồi chạy lại.
+5. **Chạy `npm run media:reconcile` một lần** (hoặc chờ cron 02:00 UTC = 09:00 giờ Việt Nam) để đưa nội dung Published hiện có vào bucket public. Lệnh build rồi in `added/removed/skipped/failed/pending/enabled` (chạy tay không có giới hạn thời gian nên `pending` luôn 0); **phải thấy `enabled: true` và `failed: 0`**. `enabled: false` (thiếu `SUPABASE_URL`/`SUPABASE_SERVICE_ROLE_KEY`, chưa có bảng hoặc không kết nối được DB) hay `failed > 0` đều thoát mã lỗi: sửa nguyên nhân rồi chạy lại. **Chạy từ máy local cần `SUPABASE_SERVICE_ROLE_KEY` trong `Landing-page-LAH-be\.env`** (lấy ở Supabase Dashboard → Project Settings → API Keys, key service_role/secret; chỉ đặt trong `.env` local đã gitignore, không dán vào chat/tài liệu, không đưa vào Vite). Env Vercel BE Production đã có key này nên đồng bộ khi lưu và cron không cần bước này.
 6. **FE:** đặt biến Vercel `VITE_SUPABASE_URL` (URL project Supabase, public) cho Production rồi release FE (cần build lại để preconnect có hiệu lực).
 7. **Upload lại teaser hiện tại** (26 MB) qua Admin bằng Chrome/Edge: Admin tự nén, sau đó Save + Publish. Teaser cũ không đủ chuẩn (> 15 MiB) tiếp tục đi qua route redirect cũ cho tới khi thay.
 8. **Kiểm tra bằng GET, không dùng HEAD:** mở landing, xem request ảnh/teaser tới `…/storage/v1/object/public/lah-public-media/…`, `cf-cache-status: HIT` ở lần lặp lại, video bắt đầu phát nhanh. Kiểm tra thêm nội dung Draft/Unpublish không còn trong bucket sau khi sync (xem giới hạn cache bên dưới).
+
+## Trạng thái rollout 26/11/2026
+
+1. Admin [#19](https://github.com/thinhtranphamquang/Landing-page-LAH-admin/pull/19) merge `main` (`08de78a`), deploy Production thành công.
+2. Bucket `lah-public-media` do người dùng tạo; audit xác nhận `public: true`.
+3. Migration: lần đầu dùng `npm run db:public-media -- --apply` không ghi gì (lỗi `--` của PowerShell, xem bước 3); chạy lại bằng `node scripts/public-media-migrate.cjs --apply` → `committed: true`, `rowCount: 0`, báo cáo `reports/public-media-migration-2026-11-26T03-56-56-411Z.json` (local, không commit).
+4. BE release [#42](https://github.com/thinhtranphamquang/Landing-page-LAH-be/pull/42) (`2273d93`), deploy thành công; `/health` và `/ready` 200.
+5. `media:reconcile` từ máy local: lần đầu `enabled: false` vì `.env` local thiếu `SUPABASE_SERVICE_ROLE_KEY`; sau khi người dùng thêm key: `added: 2, removed: 0, skipped: 0, failed: 0, pending: 0, enabled: true`.
+6. FE: `VITE_SUPABASE_URL` đặt cho Vercel Production; release [#43](https://github.com/thinhtranphamquang/Landing-page-LAH-fe/pull/43) (`52e4d79`), deploy READY, HTML thật có preconnect tới `lfnaagqmelgibnghkhjr.supabase.co`.
+7. **Chưa làm:** upload teaser mới. Người dùng đã gỡ video Published cũ, nên `/api/videos` đang trả `[]` cho tới khi teaser mới được Publish.
+8. Đo Production (từ Việt Nam, curl): `/api/news` và `/api/music` trả URL `…/object/public/lah-public-media/….webp`; ảnh 180 KB lần đầu `CF-Cache-Status: MISS`, các lần sau `HIT`, `Cache-Control: public, max-age=604800`; tổng thời gian 0,24–0,32 giây qua CDN so với 0,76–1,19 giây qua `/api/media` cũ. Teaser và CDN của video chưa đo (chưa có teaser Published).
 
 ## Rollback
 
