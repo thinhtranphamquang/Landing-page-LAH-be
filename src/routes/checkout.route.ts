@@ -1,6 +1,7 @@
 import { Router, RequestHandler } from 'express';
 import Ajv from 'ajv';
 import { publicRateLimit } from '../middlewares/publicRateLimit.mdw';
+import { withPublicMediaUrls } from '../services/publicMedia.service';
 import { CartError, priceCart } from '../services/checkoutPricing.service';
 import db from '../utils/db.util';
 import { republishStaleFulfillment } from '../services/orderFulfillmentQueue.service';
@@ -38,7 +39,7 @@ checkoutRouter.post('/quote', publicRateLimit(60), async (req, res) => {
   try {
     const cart = await priceCart(req.body.items);
     const blockers = checkoutEnabled() ? (cart.requiresShipping ? ['PHYSICAL_NOT_SUPPORTED'] : cart.subtotal <= 0 ? ['FREE_ORDER_NOT_SUPPORTED'] : cart.subtotal > 99_999_999 ? ['AMOUNT_TOO_LARGE'] : []) : ['PAYMENT_NOT_READY'];
-    res.json({ currency: 'VND', items: cart.items, subtotal: cart.subtotal, shippingFee: cart.requiresShipping ? null : 0, total: cart.requiresShipping ? null : cart.subtotal,
+    res.json({ currency: 'VND', items: await withPublicMediaUrls(cart.items, ['imageUrl']), subtotal: cart.subtotal, shippingFee: cart.requiresShipping ? null : 0, total: cart.requiresShipping ? null : cart.subtotal,
       requiresShipping: cart.requiresShipping, shippingCountry: cart.requiresShipping ? 'VN' : null, requiresDigitalDelivery: cart.requiresDigitalDelivery,
       paymentMethods: checkoutEnabled() ? enabledProviders().map(p => ({ id: p.method, label: p.label })) : [], checkoutAvailable: blockers.length === 0, blockers });
   } catch (error) {
