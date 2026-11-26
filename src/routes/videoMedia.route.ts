@@ -4,10 +4,15 @@ import { randomUUID } from "node:crypto";
 import { requireAdmin } from "../middlewares/authGuard.mdw";
 import db from "../utils/db.util";
 import { MediaCache } from "../utils/mediaCache.util";
+import { isFastStartMp4 } from "../utils/mp4.util";
+import { videoNamePattern } from "../utils/mediaNames.util";
 
 export const VIDEO_BUCKET = "lah-cms-video";
-export const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
-export const videoNamePattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.(mp4|webm)$/;
+export const MAX_VIDEO_BYTES = 15 * 1024 * 1024;
+export const MIN_TEASER_SECONDS = 10;
+export const MAX_TEASER_SECONDS = 20.5;
+export const FASTSTART_PROBE_BYTES = 262144;
+export { videoNamePattern };
 const mimeExtensions: Record<string, string> = { "video/mp4": "mp4", "video/webm": "webm" };
 // Reuse a 60-second capability for at most 30 seconds, measured from BEFORE
 // signing. Keeps Storage CDN keys stable without extending capability lifetime.
@@ -38,9 +43,9 @@ adminVideoMediaRouter.use((_req, res, next) => { res.setHeader("Cache-Control", 
 adminVideoMediaRouter.post("/uploads", async (req, res) => {
   const { size, contentType, duration } = req.body || {};
   if (!req.body || Object.keys(req.body).some(k => !["size", "contentType", "duration"].includes(k)) ||
-    !Number.isSafeInteger(size) || size <= 0 || size > MAX_VIDEO_BYTES || !["video/mp4", "video/webm"].includes(contentType) ||
-    typeof duration !== "number" || !Number.isFinite(duration) || duration < 1 || duration > 1800) {
-    res.status(400).json({ message: "Choose an MP4/WebM up to 50 MB, between 1 second and 30 minutes." }); return;
+    !Number.isSafeInteger(size) || size <= 0 || size > MAX_VIDEO_BYTES || contentType !== "video/mp4" ||
+    typeof duration !== "number" || !Number.isFinite(duration) || duration < MIN_TEASER_SECONDS || duration > MAX_TEASER_SECONDS) {
+    res.status(400).json({ message: "Choose an MP4 teaser up to 15 MB, between 10 and 20 seconds." }); return;
   }
   try {
     const name = `${randomUUID()}.${mimeExtensions[contentType]}`;
@@ -70,9 +75,11 @@ adminVideoMediaRouter.post("/uploads/:name/complete", async (req, res) => {
         res.status(422).json({ message: "Uploaded file does not match its declared size or type." }); return;
       }
       const { data } = await axios.get(`${config.base}/object/authenticated/${VIDEO_BUCKET}/${name}`, {
-        headers: { ...config.headers, Range: "bytes=0-63" }, responseType: "arraybuffer", maxContentLength: 64, timeout: 10000, maxRedirects: 0,
+        headers: { ...config.headers, Range: `bytes=0-${FASTSTART_PROBE_BYTES - 1}` }, responseType: "arraybuffer", maxContentLength: FASTSTART_PROBE_BYTES, timeout: 10000, maxRedirects: 0,
       });
-      if (!videoSignature(Buffer.from(data), upload.mime_type)) { res.status(422).json({ message: "Invalid video file." }); return; }
+      const head = Buffer.from(data);
+      if (!videoSignature(head, upload.mime_type)) { res.status(422).json({ message: "Invalid video file." }); return; }
+      if (upload.mime_type === "video/mp4" && !isFastStartMp4(head)) { res.status(422).json({ message: "Video is not web-optimized" }); return; }
       await db("cms_video_uploads").where({ name }).update({ status: "Ready" });
     }
     res.json({ teaserUrl: `/api/video-media/${name}`, duration: Number(upload.duration_seconds) });

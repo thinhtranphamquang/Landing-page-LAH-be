@@ -2,6 +2,7 @@
 import { Request, Response } from "express";
 
 import productService from "../services/product.service";
+import { syncPublicMedia, withPublicMediaUrls } from "../services/publicMedia.service";
 
 export default {
   getAllProducts: async (req: Request, res: Response) => {
@@ -18,7 +19,7 @@ export default {
         status: status as string | undefined,
       });
 
-      res.status(200).json(products);
+      res.status(200).json(await withPublicMediaUrls(products, ["image_url"]));
     } catch (error) {
       console.error(error);
       res.status(500).json({ message: "Internal server error" });
@@ -34,7 +35,8 @@ export default {
         return;
       }
 
-      res.status(200).json(product);
+      const [item] = await withPublicMediaUrls([product], ["image_url"]);
+      res.status(200).json(item);
     } catch (error) {
       console.error(error);
       res.status(500).json({ message: "Internal server error" });
@@ -44,6 +46,7 @@ export default {
   createProduct: async (req: Request, res: Response) => {
     try {
       const product = await productService.createProduct(req.body);
+      await syncPublicMedia([product?.image_url]);
       res.status(201).json(product);
     } catch (error: any) {
       console.error(error);
@@ -65,12 +68,15 @@ export default {
         res.status(400).json({ message: "Product ID cannot be changed" });
         return;
       }
+      const old = await productService.getProductById(req.params.id);
       const product = await productService.updateProduct(req.params.id, req.body);
 
       if (!product) {
         res.status(404).json({ message: "Product not found" });
         return;
       }
+      // Old and new image: a replaced image leaves the public bucket once nothing references it.
+      await syncPublicMedia([old?.image_url, product.image_url]);
 
       res.status(200).json(product);
     } catch (error: any) {
@@ -83,12 +89,14 @@ export default {
 
   deleteProduct: async (req: Request, res: Response) => {
     try {
+      const old = await productService.getProductById(req.params.id);
       const deleted = await productService.deleteProduct(req.params.id);
 
       if (!deleted) {
         res.status(404).json({ message: "Product not found" });
         return;
       }
+      await syncPublicMedia([old?.image_url]);
 
       res.status(200).json({ message: "Product deleted" });
     } catch (error) {

@@ -5,7 +5,8 @@ import addFormats from "ajv-formats";
 import db from "../utils/db.util";
 import { requireAdmin } from "../middlewares/authGuard.mdw";
 import { getYouTubeId, isDirectVideoUrl } from "../utils/contentMedia.util";
-import { videoNamePattern } from "./videoMedia.route";
+import { videoNamePattern } from "../utils/mediaNames.util";
+import { normalizeMediaPath, syncPublicMedia, withPublicMediaUrls } from "../services/publicMedia.service";
 
 export type ContentKind = "news" | "music" | "video";
 const text = (maxLength = 2000) => ({ type: "string", maxLength });
@@ -30,6 +31,8 @@ const validators = Object.fromEntries(Object.keys(fields).map(kind => [kind, ajv
   type: "object", additionalProperties: false, required: ["title"], properties: { ...common, ...fields[kind as ContentKind] },
 })]));
 const serialize = (row: any) => ({ ...row.data, id: row.id, status: row.status });
+const publicFields = ["imageUrl", "teaserUrl"];
+const mediaPaths = (row: any) => [row?.data?.imageUrl, row?.data?.teaserUrl];
 
 export function contentRouter(kind: ContentKind, admin = false) {
   const router = Router();
@@ -53,14 +56,16 @@ export function contentRouter(kind: ContentKind, admin = false) {
         res.setHeader("Cache-Control", "private, no-cache, must-revalidate");
         res.setHeader("Server-Timing", `db;dur=${(performance.now() - started).toFixed(1)}`);
       }
-      res.json(rows.map(serialize));
+      const items = rows.map(serialize);
+      res.json(admin ? items : await withPublicMediaUrls(items, publicFields));
     } catch { res.status(503).json({ message: "Content service unavailable" }); }
   });
   router.get("/:id", async (req, res) => {
     try {
       const row = await query().where({ id: req.params.id }).first();
       if (!row) { res.status(404).json({ message: "Content not found" }); return; }
-      res.json(serialize(row));
+      const [item] = admin ? [serialize(row)] : await withPublicMediaUrls([serialize(row)], publicFields);
+      res.json(item);
     } catch { res.status(503).json({ message: "Content service unavailable" }); }
   });
   if (!admin) return router;
@@ -74,9 +79,12 @@ export function contentRouter(kind: ContentKind, admin = false) {
       if (method !== "post" && body.id !== undefined && body.id !== contentId) {
         res.status(400).json({ message: "Content ID cannot be changed" }); return;
       }
+      // Store our own media as /api paths so publication checks and public sync can match them.
+      for (const key of ["imageUrl", "teaserUrl"]) if (key in body) body[key] = normalizeMediaPath(body[key]);
       try {
+        let old: any = null;
         const saved = await db.transaction(async trx => {
-          const old = method === "post" ? null : await trx("cms_content").where({ kind, id: contentId }).forUpdate().first();
+          old = method === "post" ? null : await trx("cms_content").where({ kind, id: contentId }).forUpdate().first();
           if (method !== "post" && !old) return null;
           const data = method === "patch" ? { ...serialize(old), ...body } : { status: "Draft", ...body };
           if (!validators[kind](data)) throw { validation: true };
@@ -108,6 +116,8 @@ export function contentRouter(kind: ContentKind, admin = false) {
           return rows[0];
         });
         if (!saved) { res.status(404).json({ message: "Content not found" }); return; }
+        // After commit: the sync decides from DB state. It never throws, so a save never fails on it.
+        await syncPublicMedia([...mediaPaths(old), ...mediaPaths(saved)]);
         res.status(method === "post" ? 201 : 200).json(serialize(saved));
       } catch (error: any) {
         const status = error.validation ? 400 : error.code === "23505" ? 409 : 503;
@@ -117,8 +127,9 @@ export function contentRouter(kind: ContentKind, admin = false) {
   }
   router.delete("/:id", async (req, res) => {
     try {
-      const count = await db("cms_content").where({ kind, id: req.params.id }).delete();
-      res.status(count ? 200 : 404).json({ message: count ? "Deleted" : "Content not found" });
+      const deleted = await db("cms_content").where({ kind, id: req.params.id }).delete().returning("*");
+      if (deleted.length) await syncPublicMedia(deleted.flatMap(mediaPaths));
+      res.status(deleted.length ? 200 : 404).json({ message: deleted.length ? "Deleted" : "Content not found" });
     } catch { res.status(503).json({ message: "Content service unavailable" }); }
   });
   return router;

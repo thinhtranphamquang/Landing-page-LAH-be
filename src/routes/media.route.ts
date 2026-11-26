@@ -4,9 +4,10 @@ import { randomUUID } from "node:crypto";
 import { requireAdmin } from "../middlewares/authGuard.mdw";
 import db from "../utils/db.util";
 import { MediaCache } from "../utils/mediaCache.util";
+import { imageNamePattern } from "../utils/mediaNames.util";
 
 const bucket = "lah-cms";
-const filePattern = /^[a-f0-9-]{36}\.(png|jpg|webp)$/;
+const filePattern = imageNamePattern;
 // Immutable UUID uploads; private to this function instance, never a CDN grant.
 const publicImages = new MediaCache<Buffer>(128, 25 * 1024 * 1024, 60000);
 class InvalidStoredImage extends Error {}

@@ -1,4 +1,6 @@
-# Admin video upload and whole-clip loop — updated 18 November 2026
+# Admin video upload and whole-clip loop — updated 26 November 2026
+
+**Update 25–26 November 2026 (branch `claude/media-performance`, not merged or rolled out):** Admin now optimizes the teaser in the browser before upload (Mediabunny, MP4 H.264 faststart, no audio, about 3 Mbps, Chrome/Edge with WebCodecs). The teaser must be **10–20 seconds** (source file up to 500 MB) and the uploaded MP4 at most **15 MiB**; the backend ticket accepts only `video/mp4`, 10–20.5 seconds, 15 MiB, and `complete` requires `moov` before `mdat` (HTTP 422 otherwise). Published, Ready teasers up to 15 MiB are synced by the backend (service role) into the public bucket `lah-public-media` and served by CDN URL; Draft never; the database still stores only `/api/video-media/...` paths, and the old redirect route remains the fallback. The 50 MiB / 1–1,800 second limits, WebM source and the signed-redirect-only description below describe the earlier flow and legacy uploads (already-Ready files stay valid). Rollout order, limits and verification: [performance report 25/11](PERFORMANCE_2026-11-25.md). Local/fixture results only; no live Production acceptance.
 
 Current performance-branch implementation: clips are trimmed externally, Admin/FE loop the entire file, no trim controls. Not merged/deployed to Production yet; [performance report](PERFORMANCE_2026-11-18.md) overrides the historical loop-selection results below.
 
