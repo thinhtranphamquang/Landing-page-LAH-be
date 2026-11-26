@@ -169,7 +169,7 @@ test('drafts, unready, oversized and webm teasers are never uploaded',{skip:proc
    ...[pending,big,liar,webm].map((name,i)=>({kind:'video',id:'v'+i,status:'Published',data:{teaserUrl:'/api/video-media/'+name}}))]);
   const logged=await errors(async()=>{
    await syncPublicMedia(['/api/media/'+draft,'/api/video-media/'+pending,'/api/video-media/'+big,'/api/video-media/'+liar,'/api/video-media/'+webm,'/api/media/'+wrongMime,'/api/media/'+bigImg]);
-   assert.deepEqual(await reconcilePublicMedia(),{added:0,removed:0,skipped:5,failed:0,enabled:true});
+   assert.deepEqual(await reconcilePublicMedia(),{added:0,removed:0,skipped:5,failed:0,pending:0,enabled:true});
   });
   assert.deepEqual(logged,[]);assert.equal(uploads().length,0);assert.equal(deletes().length,0);
   assert.equal((await db('public_media_objects')).length,0);
@@ -200,7 +200,7 @@ test('storage failures are logged without URLs and leave the table unchanged',{s
   // reconcile reports per-name failures in `failed` instead of hiding them; the earlier 503 name is added now.
   let result;
   const logged3=await errors(async()=>{result=await svc().reconcilePublicMedia();});
-  assert.deepEqual(result,{added:1,removed:0,skipped:0,failed:1,enabled:true});
+  assert.deepEqual(result,{added:1,removed:0,skipped:0,failed:1,pending:0,enabled:true});
   assert.deepEqual((await db('public_media_objects').orderBy('name')).map(r=>r.name),[name,ok].sort());
   assert.deepEqual(logged3,[['public-media sync failed',{code:404}]]);
  });
@@ -218,12 +218,12 @@ test('reconcilePublicMedia adds missing objects and removes stale rows',{skip:pr
   await db('product').insert({product_id:'p',image_url:'/api/media/'+prod});
   await db('public_media_objects').insert([{name:stale,source_bucket:'lah-cms',size_bytes:5},{name:kept,source_bucket:'lah-cms',size_bytes:5}]);
   bucket.add(stale);bucket.add(kept);
-  assert.deepEqual(await reconcilePublicMedia(),{added:3,removed:1,skipped:0,failed:0,enabled:true});
+  assert.deepEqual(await reconcilePublicMedia(),{added:3,removed:1,skipped:0,failed:0,pending:0,enabled:true});
   assert.deepEqual(uploads().map(r=>[r.url.split('/').pop(),r.headers['content-type']]).sort(),[[news,'image/webp'],[prod,'image/png'],[teaser,'video/mp4']].sort());
   assert.deepEqual(deletes().map(r=>JSON.parse(r.body)),[{prefixes:[stale]}]);
   assert.deepEqual((await db('public_media_objects').orderBy('name')).map(r=>[r.name,r.source_bucket]),[[kept,'lah-cms'],[news,'lah-cms'],[prod,'lah-cms'],[teaser,'lah-cms-video']].sort((a,b)=>a[0]<b[0]?-1:1));
   assert.deepEqual([...bucket].sort(),[kept,news,prod,teaser].sort());
-  requests.length=0;assert.deepEqual(await reconcilePublicMedia(),{added:0,removed:0,skipped:0,failed:0,enabled:true});
+  requests.length=0;assert.deepEqual(await reconcilePublicMedia(),{added:0,removed:0,skipped:0,failed:0,pending:0,enabled:true});
   assert.equal(uploads().length+deletes().length,0);assert.equal(lists().length,1);
  });
 });
@@ -237,11 +237,78 @@ test('reconcilePublicMedia deletes orphan bucket objects and restores missing ro
   await db('cms_content').insert({kind:'news',id:'d',status:'Draft',data:{imageUrl:'/api/media/'+draft}});
   // 1001 listed objects force a second page (limit 1000); none has a table row.
   bucket.add(orphan);bucket.add(wanted);bucket.add(draft);for(let i=0;i<998;i++)bucket.add('legacy-'+String(i).padStart(4,'0')+'.png');
-  assert.deepEqual(await reconcilePublicMedia(),{added:1,removed:1000,skipped:0,failed:0,enabled:true});
+  assert.deepEqual(await reconcilePublicMedia(),{added:1,removed:1000,skipped:0,failed:0,pending:0,enabled:true});
   assert.deepEqual(lists().map(r=>JSON.parse(r.body)),[{prefix:'',limit:1000,offset:0},{prefix:'',limit:1000,offset:1000}]);
   assert.deepEqual([...bucket],[wanted]);
   assert.deepEqual((await db('public_media_objects')).map(r=>r.name),[wanted]);
   assert.equal(uploads().length,1);
+ });
+});
+
+// Rows and bucket can drift apart (bucket emptied by hand without TRUNCATE, object deleted on the dashboard).
+const sourceGets=()=>requests.filter(r=>r.method==='GET'&&r.url.startsWith('/storage/v1/object/authenticated/'));
+test('reconcilePublicMedia re-uploads a wanted object whose row exists but whose object is missing',{skip:process.env.LAH_DB_TEST!=='1'},async()=>{
+ await withMediaSchema(async()=>{
+  const name=uuid()+'.png';
+  objects.set('lah-cms/'+name,{bytes:png,mime:'image/png'});
+  await db('product').insert({product_id:'p',image_url:'/api/media/'+name});
+  await db('public_media_objects').insert({name,source_bucket:'lah-cms',size_bytes:png.length});
+  assert.deepEqual(await svc().reconcilePublicMedia(),{added:1,removed:0,skipped:0,failed:0,pending:0,enabled:true});
+  assert.deepEqual(sourceGets().map(r=>r.url),['/storage/v1/object/authenticated/lah-cms/'+name]);
+  assert.deepEqual(uploads().map(r=>r.url),['/storage/v1/object/lah-public-media/'+name]);
+  assert.deepEqual([...bucket],[name]);
+  assert.deepEqual((await db('public_media_objects')).map(r=>r.name),[name]);
+ });
+});
+
+test('reconcilePublicMedia leaves a wanted object with a row and a listed object alone',{skip:process.env.LAH_DB_TEST!=='1'},async()=>{
+ await withMediaSchema(async()=>{
+  const name=uuid()+'.png';
+  objects.set('lah-cms/'+name,{bytes:png,mime:'image/png'});
+  await db('product').insert({product_id:'p',image_url:'/api/media/'+name});
+  await db('public_media_objects').insert({name,source_bucket:'lah-cms',size_bytes:png.length});bucket.add(name);
+  assert.deepEqual(await svc().reconcilePublicMedia(),{added:0,removed:0,skipped:0,failed:0,pending:0,enabled:true});
+  // Only the listing call: no info, no download, no upload, no delete.
+  assert.deepEqual(requests.map(r=>r.method+' '+r.url),['POST /storage/v1/object/list/lah-public-media']);
+ });
+});
+
+test('reconcilePublicMedia drops the row of an unwanted name whose object is already gone',{skip:process.env.LAH_DB_TEST!=='1'},async()=>{
+ await withMediaSchema(async()=>{
+  const name=uuid()+'.png';
+  await db('cms_content').insert({kind:'news',id:'d',status:'Draft',data:{imageUrl:'/api/media/'+name}});
+  await db('public_media_objects').insert({name,source_bucket:'lah-cms',size_bytes:png.length});
+  const logged=await errors(async()=>assert.deepEqual(await svc().reconcilePublicMedia(),{added:0,removed:1,skipped:0,failed:0,pending:0,enabled:true}));
+  assert.deepEqual(logged,[]);
+  assert.deepEqual(deletes().map(r=>JSON.parse(r.body)),[{prefixes:[name]}]);
+  assert.equal((await db('public_media_objects')).length,0);
+  assert.equal(sourceGets().length+uploads().length,0);
+ });
+});
+
+test('a failed bucket listing fails reconcile without adding or removing anything',{skip:process.env.LAH_DB_TEST!=='1'},async()=>{
+ await withMediaSchema(async()=>{
+  const wanted=uuid()+'.png',stale=uuid()+'.png';
+  objects.set('lah-cms/'+wanted,{bytes:png,mime:'image/png'});
+  await db('product').insert({product_id:'p',image_url:'/api/media/'+wanted});
+  await db('public_media_objects').insert({name:stale,source_bucket:'lah-cms',size_bytes:1});
+  storageFail=true;
+  await assert.rejects(svc().reconcilePublicMedia(),err=>err.response?.status===503);
+  assert.deepEqual(requests.map(r=>r.method+' '+r.url),['POST /storage/v1/object/list/lah-public-media']);
+  assert.deepEqual((await db('public_media_objects')).map(r=>r.name),[stale]);
+ });
+});
+
+test('reconcilePublicMedia reports items past its deadline as pending and touches nothing',{skip:process.env.LAH_DB_TEST!=='1'},async()=>{
+ await withMediaSchema(async()=>{
+  const wanted=uuid()+'.png',stale=uuid()+'.png';
+  objects.set('lah-cms/'+wanted,{bytes:png,mime:'image/png'});
+  await db('product').insert({product_id:'p',image_url:'/api/media/'+wanted});
+  await db('public_media_objects').insert({name:stale,source_bucket:'lah-cms',size_bytes:1});bucket.add(stale);
+  assert.deepEqual(await svc().reconcilePublicMedia({deadline:Date.now()-1}),{added:0,removed:0,skipped:0,failed:0,pending:2,enabled:true});
+  assert.deepEqual(requests.map(r=>r.method+' '+r.url),['POST /storage/v1/object/list/lah-public-media']);
+  // The next run without a deadline finishes the work.
+  assert.deepEqual(await svc().reconcilePublicMedia(),{added:1,removed:1,skipped:0,failed:0,pending:0,enabled:true});
  });
 });
 
@@ -254,7 +321,7 @@ test('public media is disabled without the service key or the table, and makes n
   svc().resetPublicMediaCacheForTests();assert.equal(await publicMediaEnabled(),true);
   const key=process.env.SUPABASE_SERVICE_ROLE_KEY;delete process.env.SUPABASE_SERVICE_ROLE_KEY;
   try{
-   assert.deepEqual(await reconcilePublicMedia(),{added:0,removed:0,skipped:0,failed:0,enabled:false});
+   assert.deepEqual(await reconcilePublicMedia(),{added:0,removed:0,skipped:0,failed:0,pending:0,enabled:false});
    await syncPublicMedia(['/api/media/'+good+'.png']);
    assert.equal(requests.length,0);
   }finally{process.env.SUPABASE_SERVICE_ROLE_KEY=key;}
@@ -420,8 +487,10 @@ test('public GETs keep /api URLs and answer 200 when public_media_objects is mis
   // Review Focus 5: enabled check cached true, then the table disappears.
   svc().resetPublicMediaCacheForTests();assert.equal(await svc().publicMediaEnabled(),true);
   await db.raw('DROP TABLE public_media_objects');
-  const res=await getJson('/news');
+  let res;const logged=await errors(async()=>{res=await getJson('/news');});
   assert.equal(res.status,200);assert.equal(res.body[0].imageUrl,'/api/media/'+name);
+  // The fallback is logged with the Postgres code only (undefined_table), never a URL or token.
+  assert.deepEqual(logged,[['public-media url rewrite failed',{code:'42P01'}]]);
  });
 });
 

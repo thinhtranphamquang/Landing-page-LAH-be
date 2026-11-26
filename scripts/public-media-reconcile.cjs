@@ -9,7 +9,7 @@ const {reconcilePublicMedia}=require('../dist/services/publicMedia.service');
     const result=await reconcilePublicMedia();
     console.log(JSON.stringify(result,null,2));
     if(!result.enabled){
-      console.error('Public media reconcile is disabled: SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is not set, or table public_media_objects is missing.');
+      console.error('Public media reconcile is disabled: SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is not set, table public_media_objects is missing, or the database is unreachable.');
       process.exitCode=1;
     } else if(result.failed>0){
       console.error(`Public media reconcile: ${result.failed} item(s) failed (codes logged above); rerun after fixing.`);

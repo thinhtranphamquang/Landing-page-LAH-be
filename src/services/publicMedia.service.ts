@@ -15,7 +15,7 @@ const allowedMime: Record<string, string> = { png: "image/png", jpg: "image/jpeg
 const apiHosts = new Set(["api.leeanhhuy.com", "localhost", "127.0.0.1"]);
 
 export type MediaRef = { name: string; source: "lah-cms" | "lah-cms-video"; path: string };
-type Outcome = "added" | "removed" | "skipped" | "unchanged" | "failed";
+type Outcome = "added" | "removed" | "skipped" | "unchanged" | "failed" | "pending";
 
 function supabaseOrigin() {
   try { return new URL(process.env.SUPABASE_URL || "").origin; } catch { return null; }
@@ -72,7 +72,11 @@ export async function withPublicMediaUrls<T extends Record<string, any>>(items: 
       }
       return copy ?? item;
     });
-  } catch { return items; }
+  } catch (error) {
+    // Fall back to /api paths; log only a code (never URLs or tokens).
+    console.error("public-media url rewrite failed", { code: (error as { code?: unknown })?.code ?? "UNKNOWN" });
+    return items;
+  }
 }
 
 // Spec §5.3 rule, evaluated in SQL; same conditions as the private read routes/policies.
@@ -158,12 +162,15 @@ async function remove(name: string): Promise<Outcome> {
 }
 
 // Each name is handled independently; one failure never blocks the others.
-// `tracked`: names with a table row. `present`: names that may exist publicly (rows, plus bucket listing on reconcile).
-async function settle(refs: MediaRef[], tracked: Set<string>, wanted: Set<string>, present = tracked): Promise<Outcome[]> {
+// `synced`: names treated as already public (on save: a table row; on reconcile: a row AND a listed object).
+// `present`: names that may exist publicly and must be removed if unwanted (rows, plus bucket listing on reconcile).
+// `deadline` (epoch ms): names not started before it are reported "pending" for the next run.
+async function settle(refs: MediaRef[], synced: Set<string>, wanted: Set<string>, present = synced, deadline = Infinity): Promise<Outcome[]> {
   const outcomes: Outcome[] = [];
   for (const ref of refs) {
+    if (Date.now() >= deadline) { outcomes.push("pending"); continue; }
     try {
-      if (wanted.has(ref.name)) outcomes.push(tracked.has(ref.name) ? "unchanged" : await upload(ref));
+      if (wanted.has(ref.name)) outcomes.push(synced.has(ref.name) ? "unchanged" : await upload(ref));
       else outcomes.push(present.has(ref.name) ? await remove(ref.name) : "unchanged");
     } catch (error) { logFailure(error); outcomes.push("failed"); }
   }
@@ -200,11 +207,12 @@ export async function syncPublicMedia(paths: unknown[]): Promise<void> {
   } catch (error) { logFailure(error); }
 }
 
-export type ReconcileResult = { added: number; removed: number; skipped: number; failed: number; enabled: boolean };
+export type ReconcileResult = { added: number; removed: number; skipped: number; failed: number; pending: number; enabled: boolean };
 
-// Full diff of the wanted set (from the DB) against the table. `failed` counts names whose sync threw (logged by code).
-export async function reconcilePublicMedia(): Promise<ReconcileResult> {
-  if (!await publicMediaEnabled()) return { added: 0, removed: 0, skipped: 0, failed: 0, enabled: false };
+// Full diff of the wanted set (from the DB) against the table and the bucket listing. `failed` counts names whose
+// sync threw (logged by code); `pending` counts names left for the next run because `deadline` passed.
+export async function reconcilePublicMedia({ deadline = Infinity }: { deadline?: number } = {}): Promise<ReconcileResult> {
+  if (!await publicMediaEnabled()) return { added: 0, removed: 0, skipped: 0, failed: 0, pending: 0, enabled: false };
   const { rows } = await db.raw(`SELECT data->>'imageUrl' AS path FROM cms_content WHERE status = 'Published'
     UNION SELECT data->>'teaserUrl' FROM cms_content WHERE kind = 'video' AND status = 'Published'
     UNION SELECT image_url FROM product`);
@@ -216,12 +224,16 @@ export async function reconcilePublicMedia(): Promise<ReconcileResult> {
   }
   const wanted = await wantedNames([...candidates.keys()]);
   const tracked = new Set((await trackedNames()).map(row => row.name));
-  // Bucket listing catches orphans (uploaded but row write failed). A wanted object listed without a row is re-uploaded.
-  const present = new Set([...tracked, ...await listPublicBucket()]);
+  const listed = new Set(await listPublicBucket());
+  // A wanted name counts as synced only with a row AND a listed object: a row whose object vanished (bucket emptied
+  // or object deleted by hand) is re-uploaded, and a listed object without a row gets its row back.
+  const synced = new Set([...tracked].filter(name => listed.has(name)));
+  // Rows plus listing also catch orphans (uploaded but row write failed) for removal.
+  const present = new Set([...tracked, ...listed]);
   const stale = [...present].filter(name => !wanted.has(name));
   const refs: MediaRef[] = [...[...wanted].map(name => candidates.get(name)!),
     ...stale.map(name => ({ name, source: "lah-cms" as const, path: "" }))];
-  const outcomes = await settle(refs, tracked, wanted, present);
+  const outcomes = await settle(refs, synced, wanted, present, deadline);
   const count = (outcome: Outcome) => outcomes.filter(value => value === outcome).length;
-  return { added: count("added"), removed: count("removed"), skipped: count("skipped"), failed: count("failed"), enabled: true };
+  return { added: count("added"), removed: count("removed"), skipped: count("skipped"), failed: count("failed"), pending: count("pending"), enabled: true };
 }
