@@ -1,5 +1,11 @@
 # Changelog — LAH Backend
 
+## 2026-11-27 — Dọn docs lỗi thời (P1)
+
+- `docs/NEW_DEVICE_SETUP.md` (giống nhau ở ba repo): bỏ SHA lịch sử, nhắc `CLAUDE.md`/`docs/history/`, thêm nhóm env checkout/media.
+- Cập nhật `PROJECT_CONTEXT.md` (bảng API checkout/SePay/media CDN, bỏ ghi chú "chưa áp cloud") và `README.md` (phạm vi hiện tại; mục 06/11 và MoMo đánh dấu lịch sử). Xoá `export_tree.txt`, `export_tree.txt~` lỗi thời.
+- Chỉ tài liệu/tệp không dùng ở runtime. Kiểm tra link/path, file chung và secret; không chạy lại app suites.
+
 ## 2026-11-27 — Cấu trúc docs cho agent
 
 - `docs/PROJECT_HANDOFF.md` viết lại thành snapshot hiện trạng (ghi đè, không ghi nối tiếp); nhật ký cũ chuyển sang `docs/history/PROJECT_HANDOFF_LOG_2026-11.md` (thêm ghi chú lưu trữ, đóng băng, giống nhau ở ba repo).
