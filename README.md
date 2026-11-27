@@ -9,9 +9,15 @@ Node.js + Express + Knex/PostgreSQL. Install with `npm ci`, compile with
 `npm run build`, start with `npm start`. TypeScript refuses to emit on errors.
 The unmounted personnel/account/email scaffold is archived under `legacy/`.
 
-08 Nov: video upload feature merged, private bucket and both migrations applied;
-backend Production verified READY. Live video upload acceptance is still pending.
-See [setup, API flow, limits and verification](docs/VIDEO_BACKGROUND_UPLOAD.md).
+Current scope (27 Nov): CMS, newsletter, digital-only Store with checkout
+(SePay live in Production since 25 Nov; VietQR code present, not configured in
+Production), private PDF delivery by email, Published media served from the public
+`lah-public-media` CDN bucket. The current API table is in
+[PROJECT_CONTEXT.md](PROJECT_CONTEXT.md); Production/cloud state is only in the
+handoff. Video: [runbook](docs/VIDEO_BACKGROUND_UPLOAD.md); media CDN rollout:
+[PERFORMANCE_2026-11-25](docs/PERFORMANCE_2026-11-25.md). **Dated sections below
+are history**; where they say checkout/payment is 503, MoMo is the provider,
+products may be PHYSICAL, or media is never public, they have been superseded.
 
 ## Local test database
 
@@ -98,9 +104,8 @@ References:
 - https://supabase.com/docs/guides/auth/users
 - https://supabase.com/docs/guides/database/postgres/row-level-security
 
-The original baseline did not cover newsletter/email; their current server and
-Production behavior is documented below and in the handoff. Payment/order/PDF
-fulfillment remain incomplete; legacy MoMo sandbox code is not a completed flow.
+The original baseline did not cover newsletter/email; see PROJECT_CONTEXT.md
+and the handoff for current behavior.
 
 
 ## Store API contract
@@ -130,9 +135,10 @@ it always uses local test DB, while retaining real Supabase Auth. It does not
 replace the normal backend on 3001. Never seed QA products into remote DB.
 
 
-## Current application contract — 2026-11-06
+## Application contract — 2026-11-06 (history)
 
-This section supersedes the older baseline's pending CMS/newsletter/currency notes.
+Snapshot of 06 Nov; superseded for checkout/payment, digital-only products and
+public media by PROJECT_CONTEXT.md and the handoff.
 
 - CMS: public GET `/api/news`, `/api/music`, `/api/videos` returns only Published
   content. Admin CRUD uses `/api/admin/news`, `/api/admin/music`, `/api/admin/videos`
@@ -177,10 +183,8 @@ This section supersedes the older baseline's pending CMS/newsletter/currency not
   Physical/mixed carts have `shippingFee: null`, `total: null`, country VN until
   a shipping policy is configured. Digital-only shipping is 0. Quotes are a review,
   not a price reservation, order or authorization to charge.
-- `/api/checkout`, `/api/payments/momo`, `/api/payments/momo/ipn` return 503
-  CHECKOUT_NOT_READY. Old sandbox controller/service code is unmounted. Adding
-  MoMo keys alone MUST NOT turn payment on. Orders, verified/idempotent IPN,
-  reconciliation and PDF/email fulfillment remain to be implemented and tested.
+- Checkout/payment (superseded 23–25 Nov): see PROJECT_CONTEXT.md. Only the old
+  `/api/payments/momo*` routes still return 503 and are scheduled for removal.
 
 Migrations 004–007 are applied to the configured Supabase project. For a fresh
 installation apply schema + Store grants/reference categories first. Create the
@@ -198,24 +202,15 @@ Supabase authentication. Browser QA separately verified live CMS image publicati
 and subscriber persistence; mixed checkout was verified against local DB only.
 Keep sibling FE/Admin repos alongside this repo for cross-repo contract tests.
 
-### Next commerce implementation boundary
+### Commerce implementation (current pointer)
 
-User decisions: MoMo selected but no merchant/keys; VND; physical delivery within
-Vietnam, shipping fee undecided; primarily digital PDF by email, optionally a
-YouTube link. Resend confirmation is integrated with verified `mail.leeanhhuy.com`;
-Production uses Vercel and `https://www.leeanhhuy.com`. Local links still use their
-configured local origin. Prepare merchant sandbox access, then implement durable orders,
-server price snapshots, payment attempts/idempotency, signed IPN matched to stored
-partner/order/amount, delivery outbox/retry and private PDF access. Never fulfill
-from browser redirects or unsigned callbacks. Receiving mail in Gmail does not
-require customers to grant Gmail access to LAH. Do not place paid PDF files or
-optional purchase-only YouTube links in public product fields or the CMS bucket.
-
-Official references for the next implementation:
-- https://developers.momo.vn/v3/vi/docs/payment/api/collection-link/
-- https://developers.momo.vn/v3/vi/docs/payment/api/result-handling/notification/
-- https://supabase.com/docs/guides/storage/buckets/fundamentals
-- https://supabase.com/docs/guides/storage/security/access-control
+Implemented 23–25 Nov: durable orders with price snapshots, Idempotency-Key,
+provider layer `src/services/payments/` (SePay HMAC webhook, VietQR
+transaction-sync), reconciliation, fulfillment outbox and expiring private PDF
+download links. Plans and decision ledgers: `docs/superpowers/plans/2026-11-23-vietqr-*.md`,
+`docs/superpowers/plans/2026-11-25-sepay-payment.md`. Never fulfill from browser
+redirects or unsigned callbacks; never place paid PDFs or purchase-only YouTube
+links in public product fields or CMS/public buckets.
 
 ## Newsletter email — 2026-11-06
 
