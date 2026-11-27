@@ -1,5 +1,11 @@
 # Changelog — LAH Backend
 
+## 2026-11-27 — Cấu trúc docs cho agent
+
+- `docs/PROJECT_HANDOFF.md` viết lại thành snapshot hiện trạng (ghi đè, không ghi nối tiếp); nhật ký cũ chuyển sang `docs/history/PROJECT_HANDOFF_LOG_2026-11.md` (thêm ghi chú lưu trữ, đóng băng, giống nhau ở ba repo).
+- Thêm `CLAUDE.md` track trong repo, chỉ nạp `@AGENTS.md`; thêm quy tắc cập nhật handoff vào AGENTS. Sửa dòng checkout lỗi thời trong AGENTS.
+- Chỉ tài liệu: không đổi runtime, env, cloud hay CMS. Kiểm tra link/path, đồng nhất file chung và secret; không chạy lại app suites.
+
 ## 2026-11-08 — Bàn giao dự án và thiết lập máy mới
 
 - Bổ sung/cập nhật AGENTS, PROJECT_CONTEXT, docs/PROJECT_HANDOFF và docs/NEW_DEVICE_SETUP để phiên mới có đủ context ngay trong Git, không phụ thuộc lịch sử chat/file root máy cũ.
