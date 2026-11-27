@@ -17,7 +17,7 @@ Repo này chỉ phụ trách Express/TypeScript, API/auth, Knex/PostgreSQL, medi
 - Bảng mới cần grants/RLS riêng. `anon`/`authenticated` không có quyền ghi Data API. Không sửa Storage metadata trực tiếp bằng SQL, không mở public bucket hoặc policy rộng để chữa lỗi.
 - Bucket video và hai migration đã áp dụng (mapping trong handoff). Kiểm tra project/schema/history trước; không db push/reset/apply lại mù. Chỉ thay DB/cloud trong phạm vi người dùng đã yêu cầu.
 - Không in `.env`, URL DB có password, token, signed URL hay secret. Không ghi đè cấu hình đã có. Giữ TLS verify và CA; không tắt chứng chỉ để vượt lỗi. `.env` máy cũ trỏ Supabase thật; `npm start` có thể chạy email worker.
-- Checkout VietQR trả 503 `CHECKOUT_NOT_READY` trừ khi `CHECKOUT_ENABLED=true` và đủ `VIETQR_*`; chỉ người dùng bật, sau khi áp migration store-orders, tạo bucket riêng tư `lah-store-files` và nghiệm thu VietQR. Không bật chỉ vì đã có key; MoMo/IPN cũ vẫn 503. Giữ quote server-authoritative, không giao PDF từ redirect trình duyệt. Không gửi campaign hoặc mail thử khi chưa được yêu cầu.
+- Checkout trả 503 `CHECKOUT_NOT_READY` trừ khi `CHECKOUT_ENABLED=true` và ít nhất một provider (`SEPAY_*` hoặc `VIETQR_*`) đủ cấu hình. Production đã bật từ 25/11 với SePay; chỉ người dùng bật/tắt hoặc thêm provider, không bật ở môi trường khác chỉ vì đã có key. MoMo `/api/payments` cũ vẫn 503 (chờ xoá). Giữ quote server-authoritative, không giao PDF từ redirect trình duyệt. Không gửi campaign hoặc mail thử khi chưa được yêu cầu.
 
 ## Kiểm chứng và bàn giao
 
@@ -25,4 +25,4 @@ Repo này chỉ phụ trách Express/TypeScript, API/auth, Knex/PostgreSQL, medi
 - Chỉ `db:test:down` khi người dùng không còn dùng DB QA; tmpfs mất dữ liệu khi stop. Không dừng tiến trình dựa trên PID lịch sử.
 - Docs-only: kiểm tra link/path, diff, lệnh/scripts và secret; không cần chạy lại app suites.
 - Ghi đúng ngày/phạm vi test. `/health` là HTTP, `/ready` là DB connectivity, không phải nghiệm thu CMS/payment.
-- Cập nhật tài liệu đã track khi có thay đổi đáng kể. `docs/PROJECT_HANDOFF.md` và `docs/NEW_DEVICE_SETUP.md` được giữ đồng nhất trong ba repo; không thêm credentials hay log người dùng. Giữ AGENTS ngắn, chi tiết ở docs.
+- Cập nhật tài liệu đã track khi có thay đổi đáng kể. `docs/PROJECT_HANDOFF.md` và `docs/NEW_DEVICE_SETUP.md` được giữ đồng nhất trong ba repo; không thêm credentials hay log người dùng. Handoff là snapshot hiện trạng: sửa/ghi đè dòng liên quan, không thêm mục "Cập nhật ngày" lên đầu; chi tiết theo đợt vào `CHANGELOG.md`. Giữ AGENTS ngắn, chi tiết ở docs.
