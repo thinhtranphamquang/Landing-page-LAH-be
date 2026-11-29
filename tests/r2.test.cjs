@@ -81,6 +81,11 @@ test('R2 errors throw R2Error with only the status',async()=>{
  assert.equal(err.name,'R2Error');assert.equal(err.code,403);assert.equal(err.message,'R2 request failed');
  assert.ok(!String(err).includes('127.0.0.1'));assert.ok(!(err.stack||'').includes('127.0.0.1'));
  await assert.rejects(listObjects(r2Config()),{name:'R2Error',code:403});
+ // 5xx answers fail at once with their status (no client-side retry loop).
+ requests.length=0;respond=(_e,res)=>{res.writeHead(503);res.end();};
+ const started=Date.now();
+ await assert.rejects(putObject(r2Config(),name,Buffer.from([1]),'image/png','x'),{name:'R2Error',code:503});
+ assert.equal(requests.length,1);assert.ok(Date.now()-started<2000);
  // Network failure (nothing listening) reports code 0.
  process.env.R2_ENDPOINT='http://127.0.0.1:9';
  await assert.rejects(putObject(r2Config(),name,Buffer.from([1]),'image/png','x'),{name:'R2Error',code:0});

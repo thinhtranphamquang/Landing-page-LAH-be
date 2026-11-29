@@ -61,24 +61,31 @@ before(async()=>{
     if(!object){res.writeHead(404);res.end('{}');return;}
     res.writeHead(200,{'Content-Type':object.mime,'Content-Length':object.bytes.length});res.end(object.bytes);return;
    }
-   if(req.method==='POST'&&req.url==='/storage/v1/object/list/lah-public-media'){
-    const {prefix,limit,offset}=JSON.parse(body);assert.equal(prefix,'');
-    res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify([...bucket].sort().slice(offset,offset+limit).map(name=>({name,id:name}))));return;
+   // R2 (S3 API) for the public bucket: ListObjectsV2 pages of 1000, the offset as continuation token.
+   if(req.method==='GET'&&req.url.startsWith('/lah-public-media?')){
+    const query=new URL(req.url,'http://x').searchParams;assert.equal(query.get('list-type'),'2');
+    const offset=Number(query.get('continuation-token')||0),limit=Number(query.get('max-keys'));
+    const keys=[...bucket].sort(),page=keys.slice(offset,offset+limit),more=offset+limit<keys.length;
+    res.writeHead(200,{'Content-Type':'application/xml'});
+    res.end(`<?xml version="1.0" encoding="UTF-8"?><ListBucketResult>${page.map(k=>`<Contents><Key>${k}</Key></Contents>`).join('')}<IsTruncated>${more}</IsTruncated>${more?`<NextContinuationToken>${offset+limit}</NextContinuationToken>`:''}</ListBucketResult>`);return;
    }
-   if(req.method==='POST')bucket.add(req.url.split('/').pop());
-   if(req.method==='DELETE')for(const name of JSON.parse(body).prefixes)bucket.delete(name);
-   res.writeHead(200,{'Content-Type':'application/json'});res.end(req.method==='DELETE'?'[]':'{"Key":"x"}');
+   if(req.method==='PUT'&&req.url.startsWith('/lah-public-media/')){bucket.add(req.url.split('/').pop());res.writeHead(200);res.end();return;}
+   if(req.method==='DELETE'&&req.url.startsWith('/lah-public-media/')){bucket.delete(req.url.split('/').pop());res.writeHead(204);res.end();return;}
+   res.writeHead(404);res.end('{}');
   });
  });
  await new Promise(r=>upstream.listen(0,'127.0.0.1',r));
- process.env.SUPABASE_URL=`http://127.0.0.1:${upstream.address().port}`;process.env.SUPABASE_SERVICE_ROLE_KEY='service-test-key';
+ const origin=`http://127.0.0.1:${upstream.address().port}`;
+ process.env.SUPABASE_URL=origin;process.env.SUPABASE_SERVICE_ROLE_KEY='service-test-key';
+ Object.assign(process.env,{R2_ENDPOINT:origin,R2_ACCESS_KEY_ID:'test-ak',R2_SECRET_ACCESS_KEY:'test-sk',R2_PUBLIC_BUCKET:'lah-public-media',PUBLIC_MEDIA_BASE_URL:'https://media.test'});
 });
 after(async()=>{await new Promise(r=>upstream.close(r));});
 const uuid=()=>crypto.randomUUID();
 const png=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),Buffer.alloc(24)]);
-const uploads=()=>requests.filter(r=>r.method==='POST'&&!r.url.includes('/object/list/'));
-const lists=()=>requests.filter(r=>r.url.includes('/object/list/'));
-const deletes=()=>requests.filter(r=>r.method==='DELETE');
+const uploads=()=>requests.filter(r=>r.method==='PUT'&&r.url.startsWith('/lah-public-media/'));
+const lists=()=>requests.filter(r=>r.method==='GET'&&r.url.startsWith('/lah-public-media?'));
+const deletes=()=>requests.filter(r=>r.method==='DELETE'&&r.url.startsWith('/lah-public-media/'));
+const deletedOf=()=>deletes().map(r=>r.url.split('/').pop());
 const reset=()=>{requests.length=0;objects.clear();bucket.clear();storageFail=false;onGet=null;svc().resetPublicMediaCacheForTests();};
 async function withMediaSchema(fn,{fullProduct=false}={}){
  await withSchema(async({schema,migrate})=>{
@@ -107,9 +114,12 @@ test('mediaRef and normalizeMediaPath recognise only our own media references',(
  assert.deepEqual(mediaRef('/api/media/'+img),{name:img,source:'lah-cms',path:'/api/media/'+img});
  assert.deepEqual(mediaRef('/api/video-media/'+vid),{name:vid,source:'lah-cms-video',path:'/api/video-media/'+vid});
  assert.deepEqual(mediaRef('/api/video-media/'+good+'.webm'),{name:good+'.webm',source:'lah-cms-video',path:'/api/video-media/'+good+'.webm'});
- assert.equal(publicMediaUrl(img),`${process.env.SUPABASE_URL}/storage/v1/object/public/lah-public-media/${img}`);
+ assert.equal(publicMediaUrl(img),'https://media.test/'+img);
  assert.equal(normalizeMediaPath(publicMediaUrl(img)),'/api/media/'+img);
  assert.equal(normalizeMediaPath(publicMediaUrl(vid)),'/api/video-media/'+vid);
+ // Legacy Supabase public-bucket URLs (old data, old carts) still normalise to /api paths.
+ const legacy=`${process.env.SUPABASE_URL}/storage/v1/object/public/lah-public-media/`;
+ assert.equal(normalizeMediaPath(legacy+img),'/api/media/'+img);assert.equal(normalizeMediaPath(legacy+vid),'/api/video-media/'+vid);
  assert.equal(normalizeMediaPath('https://api.leeanhhuy.com/api/media/'+img),'/api/media/'+img);
  assert.equal(normalizeMediaPath('http://localhost:3001/api/video-media/'+vid),'/api/video-media/'+vid);
  for(const value of ['https://evil.example/x.png','https://evil.example/api/media/'+img,'https://evil.example/storage/v1/object/public/lah-public-media/'+img,
@@ -126,15 +136,15 @@ test('syncPublicMedia uploads Published media and removes it when no longer refe
   await db('cms_content').insert({kind:'news',id:'a',status:'Published',data:{imageUrl:path}});
   await syncPublicMedia([path,'https://evil.example/x.png',null]);
   const [up]=uploads();assert.equal(uploads().length,1);
-  assert.equal(up.url,'/storage/v1/object/lah-public-media/'+name);
-  assert.equal(up.headers['cache-control'],'max-age=604800');assert.equal(up.headers['x-upsert'],'true');assert.equal(up.headers['content-type'],'image/png');
-  assert.equal(up.headers.authorization,'Bearer service-test-key');assert.deepEqual(up.body,png);
+  assert.equal(up.url,'/lah-public-media/'+name);
+  assert.equal(up.headers['cache-control'],'public, max-age=604800');assert.equal(up.headers['content-type'],'image/png');
+  assert.match(up.headers.authorization,/^AWS4-HMAC-SHA256 Credential=test-ak\//);assert.deepEqual(up.body,png);
   const row=await db('public_media_objects').where({name}).first();assert.equal(row.source_bucket,'lah-cms');assert.equal(Number(row.size_bytes),png.length);
   requests.length=0;await syncPublicMedia([path]);assert.equal(requests.length,0,'already synced: no re-upload');
   await db('cms_content').where({id:'a'}).update({status:'Draft'});
   await syncPublicMedia([path]);
   assert.equal(uploads().length,0);assert.equal(deletes().length,1);
-  assert.equal(deletes()[0].url,'/storage/v1/object/lah-public-media');assert.deepEqual(JSON.parse(deletes()[0].body),{prefixes:[name]});
+  assert.equal(deletes()[0].url,'/lah-public-media/'+name);
   assert.equal(await db('public_media_objects').where({name}).first(),undefined);
  });
 });
@@ -220,7 +230,7 @@ test('reconcilePublicMedia adds missing objects and removes stale rows',{skip:pr
   bucket.add(stale);bucket.add(kept);
   assert.deepEqual(await reconcilePublicMedia(),{added:3,removed:1,skipped:0,failed:0,pending:0,enabled:true});
   assert.deepEqual(uploads().map(r=>[r.url.split('/').pop(),r.headers['content-type']]).sort(),[[news,'image/webp'],[prod,'image/png'],[teaser,'video/mp4']].sort());
-  assert.deepEqual(deletes().map(r=>JSON.parse(r.body)),[{prefixes:[stale]}]);
+  assert.deepEqual(deletedOf(),[stale]);
   assert.deepEqual((await db('public_media_objects').orderBy('name')).map(r=>[r.name,r.source_bucket]),[[kept,'lah-cms'],[news,'lah-cms'],[prod,'lah-cms'],[teaser,'lah-cms-video']].sort((a,b)=>a[0]<b[0]?-1:1));
   assert.deepEqual([...bucket].sort(),[kept,news,prod,teaser].sort());
   requests.length=0;assert.deepEqual(await reconcilePublicMedia(),{added:0,removed:0,skipped:0,failed:0,pending:0,enabled:true});
@@ -238,7 +248,7 @@ test('reconcilePublicMedia deletes orphan bucket objects and restores missing ro
   // 1001 listed objects force a second page (limit 1000); none has a table row.
   bucket.add(orphan);bucket.add(wanted);bucket.add(draft);for(let i=0;i<998;i++)bucket.add('legacy-'+String(i).padStart(4,'0')+'.png');
   assert.deepEqual(await reconcilePublicMedia(),{added:1,removed:1000,skipped:0,failed:0,pending:0,enabled:true});
-  assert.deepEqual(lists().map(r=>JSON.parse(r.body)),[{prefix:'',limit:1000,offset:0},{prefix:'',limit:1000,offset:1000}]);
+  assert.equal(lists().length,2);assert.ok(!lists()[0].url.includes('continuation-token'));assert.match(lists()[1].url,/continuation-token=1000(&|$)/);
   assert.deepEqual([...bucket],[wanted]);
   assert.deepEqual((await db('public_media_objects')).map(r=>r.name),[wanted]);
   assert.equal(uploads().length,1);
@@ -255,7 +265,7 @@ test('reconcilePublicMedia re-uploads a wanted object whose row exists but whose
   await db('public_media_objects').insert({name,source_bucket:'lah-cms',size_bytes:png.length});
   assert.deepEqual(await svc().reconcilePublicMedia(),{added:1,removed:0,skipped:0,failed:0,pending:0,enabled:true});
   assert.deepEqual(sourceGets().map(r=>r.url),['/storage/v1/object/authenticated/lah-cms/'+name]);
-  assert.deepEqual(uploads().map(r=>r.url),['/storage/v1/object/lah-public-media/'+name]);
+  assert.deepEqual(uploads().map(r=>r.url),['/lah-public-media/'+name]);
   assert.deepEqual([...bucket],[name]);
   assert.deepEqual((await db('public_media_objects')).map(r=>r.name),[name]);
  });
@@ -269,7 +279,7 @@ test('reconcilePublicMedia leaves a wanted object with a row and a listed object
   await db('public_media_objects').insert({name,source_bucket:'lah-cms',size_bytes:png.length});bucket.add(name);
   assert.deepEqual(await svc().reconcilePublicMedia(),{added:0,removed:0,skipped:0,failed:0,pending:0,enabled:true});
   // Only the listing call: no info, no download, no upload, no delete.
-  assert.deepEqual(requests.map(r=>r.method+' '+r.url),['POST /storage/v1/object/list/lah-public-media']);
+  assert.deepEqual(requests.map(r=>r.method+' '+r.url.split('?')[0]),['GET /lah-public-media']);
  });
 });
 
@@ -280,7 +290,7 @@ test('reconcilePublicMedia drops the row of an unwanted name whose object is alr
   await db('public_media_objects').insert({name,source_bucket:'lah-cms',size_bytes:png.length});
   const logged=await errors(async()=>assert.deepEqual(await svc().reconcilePublicMedia(),{added:0,removed:1,skipped:0,failed:0,pending:0,enabled:true}));
   assert.deepEqual(logged,[]);
-  assert.deepEqual(deletes().map(r=>JSON.parse(r.body)),[{prefixes:[name]}]);
+  assert.deepEqual(deletedOf(),[name]);
   assert.equal((await db('public_media_objects')).length,0);
   assert.equal(sourceGets().length+uploads().length,0);
  });
@@ -293,8 +303,8 @@ test('a failed bucket listing fails reconcile without adding or removing anythin
   await db('product').insert({product_id:'p',image_url:'/api/media/'+wanted});
   await db('public_media_objects').insert({name:stale,source_bucket:'lah-cms',size_bytes:1});
   storageFail=true;
-  await assert.rejects(svc().reconcilePublicMedia(),err=>err.response?.status===503);
-  assert.deepEqual(requests.map(r=>r.method+' '+r.url),['POST /storage/v1/object/list/lah-public-media']);
+  await assert.rejects(svc().reconcilePublicMedia(),{name:'R2Error',code:503});
+  assert.deepEqual(requests.map(r=>r.method+' '+r.url.split('?')[0]),['GET /lah-public-media']);
   assert.deepEqual((await db('public_media_objects')).map(r=>r.name),[stale]);
  });
 });
@@ -306,7 +316,7 @@ test('reconcilePublicMedia reports items past its deadline as pending and touche
   await db('product').insert({product_id:'p',image_url:'/api/media/'+wanted});
   await db('public_media_objects').insert({name:stale,source_bucket:'lah-cms',size_bytes:1});bucket.add(stale);
   assert.deepEqual(await svc().reconcilePublicMedia({deadline:Date.now()-1}),{added:0,removed:0,skipped:0,failed:0,pending:2,enabled:true});
-  assert.deepEqual(requests.map(r=>r.method+' '+r.url),['POST /storage/v1/object/list/lah-public-media']);
+  assert.deepEqual(requests.map(r=>r.method+' '+r.url.split('?')[0]),['GET /lah-public-media']);
   // The next run without a deadline finishes the work.
   assert.deepEqual(await svc().reconcilePublicMedia(),{added:1,removed:1,skipped:0,failed:0,pending:0,enabled:true});
  });
@@ -319,12 +329,44 @@ test('public media is disabled without the service key or the table, and makes n
   await db.raw(migrate());
   assert.equal(await publicMediaEnabled(),false,'cached for 60 s');
   svc().resetPublicMediaCacheForTests();assert.equal(await publicMediaEnabled(),true);
-  const key=process.env.SUPABASE_SERVICE_ROLE_KEY;delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  // Each required variable (Supabase source key, R2 keys, public base URL) alone disables the service.
+  for(const name of ['SUPABASE_SERVICE_ROLE_KEY','R2_ACCESS_KEY_ID','R2_SECRET_ACCESS_KEY','PUBLIC_MEDIA_BASE_URL']){
+   const key=process.env[name];delete process.env[name];svc().resetPublicMediaCacheForTests();
+   try{
+    assert.equal(await publicMediaEnabled(),false,name);
+    assert.deepEqual(await reconcilePublicMedia(),{added:0,removed:0,skipped:0,failed:0,pending:0,enabled:false});
+    await syncPublicMedia(['/api/media/'+good+'.png']);
+    assert.equal(requests.length,0,name);
+   }finally{process.env[name]=key;}
+  }
+ });
+});
+
+test('mediaRef recognises media base URLs and rejects look-alikes',()=>{
+ const {mediaRef,normalizeMediaPath}=svc();
+ const img=good+'.png',vid=good+'.mp4';
+ assert.equal(normalizeMediaPath('https://media.test/'+img),'/api/media/'+img);
+ assert.equal(normalizeMediaPath('https://media.test/'+vid),'/api/video-media/'+vid);
+ for(const value of ['https://media.test.evil.com/'+img,'https://media.test/'+img+'?x=1','https://media.test/'+img+'#a','https://media.test/a/'+img,
+  'https://media.test/'+good+'.webm','http://media.test/'+img,'https://user@media.test/'+img,'https://media.test/']){
+  assert.equal(mediaRef(value),null,value);
+ }
+});
+
+test('PUBLIC_MEDIA_BASE_URL is normalised or disables the service',{skip:process.env.LAH_DB_TEST!=='1'},async()=>{
+ await withSchema(async({migrate})=>{
+  await db.raw(migrate());
+  const {mediaBaseUrl,publicMediaUrl,publicMediaEnabled,resetPublicMediaCacheForTests}=svc();
+  const saved=process.env.PUBLIC_MEDIA_BASE_URL;
+  const check=async(value,expected)=>{
+   process.env.PUBLIC_MEDIA_BASE_URL=value;resetPublicMediaCacheForTests();
+   assert.equal(mediaBaseUrl(),expected,value);assert.equal(await publicMediaEnabled(),expected!==null,value);
+  };
   try{
-   assert.deepEqual(await reconcilePublicMedia(),{added:0,removed:0,skipped:0,failed:0,pending:0,enabled:false});
-   await syncPublicMedia(['/api/media/'+good+'.png']);
-   assert.equal(requests.length,0);
-  }finally{process.env.SUPABASE_SERVICE_ROLE_KEY=key;}
+   await check('https://media.test/','https://media.test');assert.equal(publicMediaUrl(good+'.png'),'https://media.test/'+good+'.png');
+   await check('http://127.0.0.1:9','http://127.0.0.1:9');
+   for(const bad of ['https://media.test/sub','https://media.test?x=1','ftp://media.test','http://media.test','https://u:p@media.test',''])await check(bad,null);
+  }finally{process.env.PUBLIC_MEDIA_BASE_URL=saved;resetPublicMediaCacheForTests();}
  });
 });
 
@@ -336,7 +378,7 @@ test('an unpublish that syncs while an upload is in flight still ends with the o
   // Between sync A's private GET and its public POST: the admin unpublishes and sync B runs (no row yet -> no DELETE).
   onGet=async()=>{await db('cms_content').where({id:'a'}).update({status:'Draft'});await syncPublicMedia([path]);assert.equal(deletes().length,0);};
   await syncPublicMedia([path]);
-  assert.equal(uploads().length,1);assert.equal(deletes().length,1);assert.deepEqual(JSON.parse(deletes()[0].body),{prefixes:[name]});
+  assert.equal(uploads().length,1);assert.equal(deletes().length,1);assert.deepEqual(deletedOf(),[name]);
   assert.equal(bucket.has(name),false);assert.equal(await db('public_media_objects').where({name}).first(),undefined);
  });
 });
@@ -354,7 +396,7 @@ const api=async(method,endpoint,body)=>{
  return {status:response.status,body:await response.json()};
 };
 const uploadedNames=()=>uploads().map(r=>r.url.split('/').pop()).sort();
-const deletedNames=()=>deletes().flatMap(r=>JSON.parse(r.body).prefixes).sort();
+const deletedNames=()=>deletedOf().sort();
 const productBody=(id,image_url)=>({product_id:id,category_id:'music',title:'Songbook',type:'PDF',price:50000,delivery_type:'DIGITAL',ships_on:'Email',image_url,availability_note:'Now',description:['x'],href:'/store'});
 
 test('CMS saves store public/absolute media URLs as /api paths and sync on publish, replace and delete',{skip:process.env.LAH_DB_TEST!=='1'},async()=>{

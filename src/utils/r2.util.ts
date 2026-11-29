@@ -24,7 +24,9 @@ export function r2Config(): R2Config | null {
 }
 
 async function send(config: R2Config, url: string, init: RequestInit, timeoutMs: number, ok: (status: number) => boolean) {
-  const client = new AwsClient({ accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey, service: "s3", region: "auto" });
+  // No built-in retries: aws4fetch would back off on 5xx past our timeout. Failed names are retried by
+  // the next save or the daily reconcile.
+  const client = new AwsClient({ accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey, service: "s3", region: "auto", retries: 0 });
   let response: Response;
   try {
     response = await client.fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
