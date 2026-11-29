@@ -1,5 +1,11 @@
 # Changelog — LAH Backend
 
+## 2026-11-29 — Public media sang Cloudflare R2 (nhánh `claude/public-media-r2`, chưa deploy)
+
+- `src/utils/r2.util.ts` mới (API S3 của R2 qua `aws4fetch` 1.0.20, không retry, lỗi chỉ mang HTTP status). `publicMedia.service.ts` ghi, xoá và list trên R2 thay cho bucket public Supabase; URL công khai là `${PUBLIC_MEDIA_BASE_URL}/<name>`; URL Supabase cũ vẫn được chuẩn hoá về `/api/...`. Service tắt nếu thiếu `R2_*` hoặc `PUBLIC_MEDIA_BASE_URL`; khi đó Preview/local không ghi bucket thật.
+- Hạ tầng (qua Cloudflare API): bucket R2 `lah-public-media` (APAC), custom domain `media.leeanhhuy.com` (TLS ≥ 1.2), r2.dev tắt.
+- Test: `npm test` và `npm run test:db` (Postgres local) đều pass. Chưa nghiệm thu Production; cutover theo spec §6 do người dùng chạy.
+
 ## 2026-11-27 — Dọn docs lỗi thời (P1)
 
 - `docs/NEW_DEVICE_SETUP.md` (giống nhau ở ba repo): bỏ SHA lịch sử, nhắc `CLAUDE.md`/`docs/history/`, thêm nhóm env checkout/media.

@@ -1,5 +1,7 @@
 # Tối ưu tải media (video nền + ảnh) — 25/11/2026
 
+> **Ghi chú 29/11/2026:** Bucket public chuyển từ Supabase Storage sang **Cloudflare R2** (`media.leeanhhuy.com`) để không tốn Supabase Cached Egress. Luật đồng bộ, bảng `public_media_objects` và hành vi fallback bên dưới giữ nguyên; chỉ đích ghi và URL trả về đổi. Xem `docs/superpowers/specs/2026-11-29-public-media-r2-design.md`. Các bước Supabase bucket bên dưới là lịch sử.
+
 ## Phạm vi và trạng thái
 
 **Đã rollout lên Production ngày 26/11/2026** (xem mục "Trạng thái rollout 26/11" bên dưới). Nhánh `claude/media-performance` ở cả ba repo đã merge vào `main` (BE `7909e07`, Admin `08de78a`, FE `c4a0c91`) và `release` (BE `2273d93`, FE `52e4d79`). Code cuối: BE `730d684` (26/11: reconcile tự upload lại object bị mất khỏi bucket, ngân sách thời gian cho cron; trước đó `41c8da6` fix sau review tổng: `failed`, bỏ qua file quá lớn trước khi tải; và `da29cd0`), Admin `7645c5f`, FE `f194edc` (commit tài liệu nằm sau các SHA này). Baseline: Admin/FE từ `origin/main`, BE sau commit spec/plan `742a331`/`6441e0c`. Spec: `docs/superpowers/specs/2026-11-25-media-load-performance-design.md`.
