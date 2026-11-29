@@ -12,7 +12,10 @@ The unmounted personnel/account/email scaffold is archived under `legacy/`.
 Current scope (27 Nov): CMS, newsletter, digital-only Store with checkout
 (SePay live in Production since 25 Nov; VietQR code present, not configured in
 Production), private PDF delivery by email, Published media served from the public
-`lah-public-media` CDN bucket. The current API table is in
+`lah-public-media` CDN bucket (code on branch `claude/public-media-r2`, 29 Nov:
+the bucket moves to Cloudflare R2 at `media.leeanhhuy.com`; env `R2_*` +
+`PUBLIC_MEDIA_BASE_URL`, see `.env.example` and
+[the design](docs/superpowers/specs/2026-11-29-public-media-r2-design.md)). The current API table is in
 [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md); Production/cloud state is only in the
 handoff. Video: [runbook](docs/VIDEO_BACKGROUND_UPLOAD.md); media CDN rollout:
 [PERFORMANCE_2026-11-25](docs/PERFORMANCE_2026-11-25.md). **Dated sections below
