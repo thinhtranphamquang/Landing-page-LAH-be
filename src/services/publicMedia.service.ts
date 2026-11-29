@@ -3,20 +3,34 @@ import type { Knex } from "knex";
 import db from "../utils/db.util";
 import { storeStorageConfig } from "../utils/storeFiles.util";
 import { imageNamePattern, videoNamePattern } from "../utils/mediaNames.util";
+import { R2Error, deleteObject, listObjects, putObject, r2Config } from "../utils/r2.util";
 
-// Published media is mirrored into a public CDN bucket. An object is there if and only if it is
-// referenced by Published CMS content (videos: upload Ready) or by a product, mirroring the
-// private read policies. Draft media is never uploaded. Writes use the service role (backend only).
+// Published media is mirrored into the public Cloudflare R2 bucket, served at PUBLIC_MEDIA_BASE_URL.
+// An object is there if and only if it is referenced by Published CMS content (videos: upload Ready)
+// or by a product, mirroring the private read policies. Draft media is never uploaded. Sources are read
+// from private Supabase buckets with the service role; R2 writes use a bucket-scoped token (backend only).
 export const PUBLIC_MEDIA_BUCKET = "lah-public-media";
 const MAX_PUBLIC_BYTES = 15 * 1024 * 1024;
 const CACHE_MS = 60000;
-const LIST_LIMIT = 1000;
+const PUBLIC_CACHE_CONTROL = "public, max-age=604800";
 const allowedMime: Record<string, string> = { png: "image/png", jpg: "image/jpeg", webp: "image/webp", mp4: "video/mp4" };
 const apiHosts = new Set(["api.leeanhhuy.com", "localhost", "127.0.0.1"]);
 
 export type MediaRef = { name: string; source: "lah-cms" | "lah-cms-video"; path: string };
 type Outcome = "added" | "removed" | "skipped" | "unchanged" | "failed" | "pending";
 
+// Origin of the public media domain, or null unless PUBLIC_MEDIA_BASE_URL is a bare https origin
+// (plain http only for loopback hosts, used by tests).
+export function mediaBaseUrl(): string | null {
+  const value = process.env.PUBLIC_MEDIA_BASE_URL;
+  if (!value || value.includes("?") || value.includes("#")) return null;
+  let url: URL;
+  try { url = new URL(value); } catch { return null; }
+  const loopback = url.hostname === "127.0.0.1" || url.hostname === "localhost";
+  if (!(url.protocol === "https:" || (url.protocol === "http:" && loopback))) return null;
+  if (url.username || url.password || url.pathname !== "/") return null;
+  return url.origin;
+}
 function supabaseOrigin() {
   try { return new URL(process.env.SUPABASE_URL || "").origin; } catch { return null; }
 }
@@ -39,6 +53,11 @@ export function mediaRef(path: unknown): MediaRef | null {
   let url: URL;
   try { url = new URL(path); } catch { return null; }
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || path !== url.origin + url.pathname) return null;
+  if (url.origin === mediaBaseUrl() && /^\/[^/]+$/.test(url.pathname)) {
+    const name = url.pathname.slice(1);
+    return imageRef(name) || (name.endsWith(".mp4") ? videoRef(name) : null);
+  }
+  // Legacy: the Supabase public bucket used before R2 (old rows, carts saved in browsers).
   const publicPrefix = `/storage/v1/object/public/${PUBLIC_MEDIA_BUCKET}/`;
   if (url.origin === supabaseOrigin() && url.pathname.startsWith(publicPrefix)) {
     const name = url.pathname.slice(publicPrefix.length);
@@ -52,7 +71,7 @@ export function normalizeMediaPath(value: unknown): unknown {
 }
 
 export function publicMediaUrl(name: string): string {
-  return `${(process.env.SUPABASE_URL || "").replace(/\/$/, "")}/storage/v1/object/public/${PUBLIC_MEDIA_BUCKET}/${name}`;
+  return `${mediaBaseUrl()}/${name}`;
 }
 
 // Public API responses: swap our /api media paths for CDN URLs once the object is synced.
@@ -94,7 +113,7 @@ let enabledCache: { value: boolean; until: number } | null = null;
 export function resetPublicMediaCacheForTests() { enabledCache = null; }
 
 export async function publicMediaEnabled(): Promise<boolean> {
-  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return false;
+  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY || !r2Config() || !mediaBaseUrl()) return false;
   if (enabledCache && enabledCache.until > Date.now()) return enabledCache.value;
   try {
     const { rows } = await db.raw("SELECT to_regclass('public_media_objects') IS NOT NULL AS ok");
@@ -104,7 +123,7 @@ export async function publicMediaEnabled(): Promise<boolean> {
 }
 
 function logFailure(error: unknown) {
-  const code = axios.isAxiosError(error) ? (error.response?.status ?? error.code ?? "HTTP") : ((error as { code?: unknown })?.code ?? "UNKNOWN");
+  const code = error instanceof R2Error ? error.code : axios.isAxiosError(error) ? (error.response?.status ?? error.code ?? "HTTP") : ((error as { code?: unknown })?.code ?? "UNKNOWN");
   console.error("public-media sync failed", { code });
 }
 
@@ -141,10 +160,9 @@ async function upload(ref: MediaRef): Promise<Outcome> {
     throw error;
   }
   if (!data.length || data.length > MAX_PUBLIC_BYTES || contentType !== mime) return "skipped";
-  await axios.post(`${config.base}/object/${PUBLIC_MEDIA_BUCKET}/${ref.name}`, data, {
-    headers: { ...config.headers, "content-type": mime, "cache-control": "max-age=604800", "x-upsert": "true" },
-    timeout: 30000, maxRedirects: 0, maxBodyLength: MAX_PUBLIC_BYTES,
-  });
+  const r2 = r2Config();
+  if (!r2) throw new R2Error(0);
+  await putObject(r2, ref.name, data, mime, PUBLIC_CACHE_CONTROL);
   await db("public_media_objects").insert({ name: ref.name, source_bucket: ref.source, size_bytes: data.length, synced_at: db.fn.now() })
     .onConflict("name").merge();
   // Re-check after the write: an unpublish whose sync ran mid-upload saw no row and left the object alone.
@@ -153,10 +171,9 @@ async function upload(ref: MediaRef): Promise<Outcome> {
 }
 
 async function remove(name: string): Promise<Outcome> {
-  const config = storeStorageConfig();
-  await axios.delete(`${config.base}/object/${PUBLIC_MEDIA_BUCKET}`, {
-    headers: config.headers, data: { prefixes: [name] }, timeout: 15000, maxRedirects: 0,
-  });
+  const r2 = r2Config();
+  if (!r2) throw new R2Error(0);
+  await deleteObject(r2, name);
   await db("public_media_objects").where({ name }).del();
   return "removed";
 }
@@ -184,15 +201,9 @@ async function trackedNames(names?: string[]) {
 }
 
 async function listPublicBucket(): Promise<string[]> {
-  const config = storeStorageConfig();
-  const names: string[] = [];
-  for (let offset = 0; ; offset += LIST_LIMIT) {
-    const { data } = await axios.post(`${config.base}/object/list/${PUBLIC_MEDIA_BUCKET}`, { prefix: "", limit: LIST_LIMIT, offset },
-      { headers: config.headers, timeout: 15000, maxRedirects: 0 });
-    if (!Array.isArray(data)) throw new Error("Invalid storage response");
-    for (const item of data) if (typeof item?.name === "string" && item.name) names.push(item.name);
-    if (data.length < LIST_LIMIT) return names;
-  }
+  const r2 = r2Config();
+  if (!r2) throw new R2Error(0);
+  return listObjects(r2);
 }
 
 // Called after a save commits, with old and new media paths. Never throws.
