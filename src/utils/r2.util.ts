@@ -63,11 +63,14 @@ export async function listObjects(config: R2Config): Promise<string[]> {
   do {
     const query = `list-type=2&max-keys=1000${token ? `&continuation-token=${encodeURIComponent(token)}` : ""}`;
     const response = await send(config, `${config.endpoint}/${config.bucket}?${query}`, { method: "GET" }, 15000, status => status === 200);
-    const xml = await response.text();
+    const xml = await response.text().catch(() => { throw new R2Error(0); });
+    // A body that is not a ListBucketResult, or a truncated page without a token, must not read as
+    // "bucket listed": reconcile would re-download every tracked object from Supabase.
+    if (!xml.includes("<ListBucketResult")) throw new R2Error(0);
     for (const match of xml.matchAll(/<Key>([^<]+)<\/Key>/g)) names.push(match[1]);
     const truncated = /<IsTruncated>true<\/IsTruncated>/.test(xml);
     const next = xml.match(/<NextContinuationToken>([^<]+)<\/NextContinuationToken>/)?.[1] ?? null;
-    if (truncated && next && next === token) throw new R2Error(0);
+    if (truncated && (!next || next === token)) throw new R2Error(0);
     token = truncated ? next : null;
   } while (token);
   return names;

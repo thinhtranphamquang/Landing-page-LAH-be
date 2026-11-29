@@ -74,6 +74,16 @@ test('listObjects follows continuation tokens across pages',async()=>{
  assert.match(requests[1].url,/continuation-token=a%2Bb%2Fc%3D/);
 });
 
+test('listObjects rejects a listing that is not a complete S3 result',async()=>{
+ const {r2Config,listObjects}=r2();
+ // A 200 from something that is not R2 (proxy/HTML page) must not read as an empty bucket.
+ respond=(_e,res)=>{res.writeHead(200,{'Content-Type':'text/html'});res.end('<html>ok</html>');};
+ await assert.rejects(listObjects(r2Config()),{name:'R2Error',code:0});
+ // Truncated without a continuation token must not read as "all pages done".
+ respond=(_e,res)=>{res.writeHead(200);res.end('<ListBucketResult><Contents><Key>a.png</Key></Contents><IsTruncated>true</IsTruncated></ListBucketResult>');};
+ await assert.rejects(listObjects(r2Config()),{name:'R2Error',code:0});
+});
+
 test('R2 errors throw R2Error with only the status',async()=>{
  const {r2Config,putObject,listObjects}=r2();
  respond=(_e,res)=>{res.writeHead(403,{'Content-Type':'application/xml'});res.end(`<Error><Code>AccessDenied</Code><Resource>${process.env.R2_ENDPOINT}/lah-public-media/${name}</Resource></Error>`);};
