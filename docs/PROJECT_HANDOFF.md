@@ -22,12 +22,12 @@ Snapshot ngày **27/11/2026**, giờ Asia/Bangkok (UTC+7). Bản này được �
 
 ## 2. Production hiện tại
 
-Runtime Production đã xác nhận ngày 26/11:
+Runtime Production đã xác nhận (FE/Admin 26/11, BE 29/11):
 
 | Repo | Production | Ghi chú |
 | --- | --- | --- |
 | FE | `release` `52e4d79` | Vercel có `VITE_API_URL`, `VITE_SUPABASE_URL` |
-| BE | `release` `2273d93` | `CHECKOUT_ENABLED=true` (người dùng bật 25/11), đủ `SEPAY_*`, `PUBLIC_API_URL`, `CRON_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`; `VIETQR_*` chưa đủ |
+| BE | `release` `cecefb3` (29/11, public media trên R2) | `CHECKOUT_ENABLED=true` (người dùng bật 25/11), đủ `SEPAY_*`, `PUBLIC_API_URL`, `CRON_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`; `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_PUBLIC_BUCKET` (sensitive) và `PUBLIC_MEDIA_BASE_URL=https://media.leeanhhuy.com` chỉ ở Production (Preview không có, nên Preview không đồng bộ media); `VIETQR_*` chưa đủ |
 | Admin | `main` `08de78a` | — |
 
 Sau mốc này chỉ có PR tài liệu được merge, không có thay đổi runtime. Muốn biết SHA mới nhất thì `git fetch` rồi xem `origin/release` hoặc `origin/main`; đừng dựa vào bảng này.
@@ -44,7 +44,7 @@ Sau mốc này chỉ có PR tài liệu được merge, không có thay đổi r
 
 - Video nền là MP4 native, muted, lặp toàn bộ clip. Clip 10–20 giây, ≤ 15 MiB, được Admin nén ngay trong trình duyệt (Mediabunny, cần Chrome/Edge) rồi upload TUS lên bucket private `lah-cms-video` bằng ticket của BE. Upload không tự lưu hay xuất bản. Bản ghi WebM/≤ 50 MiB cũ vẫn hợp lệ.
 - Không dùng YouTube làm nền, không có nút Pause. Play mở YouTube đầy đủ trong modal. Khi clip lỗi hoặc người dùng bật reduced motion thì hiện poster. Video dừng khi ra khỏi màn hình, khi tab ẩn hoặc khi mở modal.
-- Media Published (ảnh CMS, teaser Ready) và ảnh sản phẩm được BE đồng bộ sang bucket **public** `lah-public-media` và phục vụ qua CDN. Draft không bao giờ vào bucket này. DB chỉ lưu đường dẫn `/api/...`. `/api/media` và `/api/video-media` vẫn là fallback và là đường Admin dùng. Cron reconcile chạy hằng ngày lúc 02:00 UTC.
+- Media Published (ảnh CMS, teaser Ready) và ảnh sản phẩm được BE đồng bộ sang bucket **Cloudflare R2** `lah-public-media` (từ 29/11, trước đó là bucket public Supabase) và phục vụ tại `https://media.leeanhhuy.com/<uuid>.<ext>` (cache Cloudflare, `max-age` 7 ngày). Draft không bao giờ vào bucket này. URL Supabase public cũ vẫn được chuẩn hoá về `/api/...` khi lưu. DB chỉ lưu đường dẫn `/api/...`. `/api/media` và `/api/video-media` vẫn là fallback và là đường Admin dùng. Cron reconcile chạy hằng ngày lúc 02:00 UTC.
 
 ### Auth, CMS, newsletter
 
@@ -72,7 +72,12 @@ Sau mốc này chỉ có PR tài liệu được merge, không có thay đổi r
 | `20261125170000_store_order_phone` | Đã áp 25/11 |
 | `20261126090000_public_media_objects` | Đã áp 26/11 |
 
-Buckets: `lah-cms` (private, ảnh, 5 MiB); `lah-cms-video` (private, 50 MiB, mp4/webm); `lah-store-files` (private, 50 MB, PDF); `lah-public-media` (public, 15 MiB, png/jpeg/webp/mp4, không có policy ghi).
+Buckets Supabase: `lah-cms` (private, ảnh, 5 MiB); `lah-cms-video` (private, 50 MiB, mp4/webm); `lah-store-files` (private, 50 MB, PDF); `lah-public-media` (public, 15 MiB, png/jpeg/webp/mp4, không có policy ghi). **Từ 29/11 BE không còn ghi vào `lah-public-media` của Supabase.** File cũ được giữ để giỏ hàng cũ vẫn hiện ảnh; người dùng tự xoá qua dashboard từ 29/12.
+
+Cloudflare (account `c6d9a3647968adccb64ed204fd75ab23`):
+- DNS `leeanhhuy.com` chuyển từ GoDaddy sang Cloudflare ngày 27/11. Tên miền vẫn đăng ký ở GoDaddy; nameserver là `clarissa`/`lamar.ns.cloudflare.com`. Zone dùng gói Free; zone cũ ở GoDaddy giữ làm đường lui.
+- Các bản ghi Vercel (`@`, `www`, `admin`, `api`) và Resend (`send.mail`, `rsend.mail`, DKIM, DMARC) phải luôn **DNS only (mây xám)**.
+- R2 bucket `lah-public-media` (APAC): custom domain `media.leeanhhuy.com` (bản ghi proxied duy nhất, TLS ≥ 1.2), r2.dev tắt. BE ghi bằng token R2 "Object Read & Write" chỉ cho bucket này. Đổi token: tạo token mới, thay env trên Vercel, redeploy, rồi xoá token cũ.
 
 Không `db push`/reset, không áp lại chỉ vì version khác tên file. Các lệnh chạm cloud (`npm run db:public-media`, `npm run media:reconcile`, runner `--apply`) chỉ người dùng chạy. Trên PowerShell 5.1, dùng `node scripts/<runner>.cjs --apply` thay cho `npm run … -- --apply`.
 
@@ -81,15 +86,24 @@ Không `db push`/reset, không áp lại chỉ vì version khác tên file. Các
 1. **Redesign Public FE** (mở 27/11, chưa có spec). Hướng thiết kế mới chưa chốt. Spec đặt tại FE `docs/superpowers/specs/<ngày>-landing-redesign-design.md` và cần người dùng duyệt trước khi code. Cho tới khi spec được duyệt, FE `LAH_DESIGN_SYSTEM.md` mô tả thiết kế **đang chạy** (baseline).
    - Được đổi theo spec đã duyệt: phần nhìn (font, màu, layout, hero, nav, motion).
    - Luôn giữ: dữ liệu thật, không fallback; contract API/checkout/cart; H1 cho trình đọc màn hình, bàn phím, focus; reduced motion; các guard video; lazy-load nhánh commerce. Không đụng Admin UI.
-2. **Teaser video**: video cũ đã bị gỡ, `/api/videos` đang rỗng. Cần upload teaser mới qua Admin, Save + Publish, rồi đo qua CDN.
+2. **Teaser video**: đã có teaser Published mới (MP4 ~6,6 MB), phục vụ từ R2 và phát được trên trang chủ (kiểm 29/11). Chưa kiểm trên thiết bị iOS/Android thật.
 3. **VietQR**: chờ credentials sandbox, chưa đủ `VIETQR_*` trên Production. Còn thiếu logo VietQR chính thức. Xoá scaffold MoMo (`/api/payments`) đã được duyệt nhưng chưa làm.
 4. **Checkout chưa kiểm**: lưu QR trên điện thoại thật; đơn thật có SĐT.
 5. **Thông báo quyền riêng tư/cookie**: tạm dừng chờ thông tin từ người dùng. Spec nháp nằm ở FE `docs/superpowers/specs/2026-11-27-privacy-cookie-notice-design.md` (chưa commit, chưa duyệt).
-6. **Supabase**: ngày 24/11 tổ chức báo đã vượt quota ở chu kỳ trước, có thể bị hạn chế từ 18/12 nếu tiếp tục vượt. Gói Free không purge được CDN, nên bản trên edge có thể sống tới 7 ngày sau khi Unpublish.
+6. **Supabase egress**: tháng 11 Cached Egress vượt quota (~130%). Hết grace period ngày 19/12/2026; nếu còn vượt, Supabase có thể trả 402 cho mọi request. Từ 29/11, media công khai đã chuyển sang R2, nên Cached Egress không còn tăng theo lượt xem. Cần theo dõi Supabase → Usage trong chu kỳ từ 30/11.
+7. **Sau chuyển R2**:
+   - Người dùng xoá khoá R2 khỏi `.env` local.
+   - Từ 29/12, xoá file trong bucket Supabase `lah-public-media`.
+   - PR FE nhỏ: preconnect tới `VITE_MEDIA_ORIGIN` (plan BE `docs/superpowers/plans/2026-11-29-public-media-r2.md`, Task 4).
+   - Ảnh hoặc video đã Unpublish có thể còn trên cache Cloudflare tới 7 ngày (chưa có purge).
 
 ## 6. Kiểm thử gần nhất và giới hạn
 
 - Kết quả local/fixture ngày 26/11: BE `730d684` `npm test` 83 pass/0 fail (92 skip vì cần DB), `npm run test:db` 159/159; Admin 54/54 + build; FE build + 56/56, resource-build 5/5.
-- Production đã kiểm: ảnh qua CDN `HIT` (~0,24–0,32 giây); webhook SePay trả 401 khi sai chữ ký; đơn SePay thật thành công.
+- Kết quả local ngày 29/11 (BE PR #49, R2): `npm test` 90 pass/0 fail, `npm run test:db` 161/161.
+- Production đã kiểm:
+  - Ngày 29/11 (sau deploy `cecefb3`): `/api/news|music|videos|products` trả URL `media.leeanhhuy.com`, không còn URL Supabase. Lần đọc thứ hai `cf-cache-status: HIT`; MP4 Range trả 206; teaser phát trên trang chủ.
+  - `media:reconcile` sau deploy: added 0, failed 0.
+  - Trước đó: webhook SePay trả 401 khi sai chữ ký; đơn SePay thật thành công.
 - Chưa kiểm: nén/upload teaser thật trên Production; thiết bị iOS/Android thật cho video; VietQR sandbox.
 - Kết quả local/fixture không thay thế nghiệm thu Production. `/health` và `/ready` không chứng minh nghiệp vụ.
