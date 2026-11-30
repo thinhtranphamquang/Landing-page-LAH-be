@@ -77,6 +77,8 @@ test('PostgreSQL schema and product CRUD', {skip:!integration}, async()=>{
   await db.raw('SET search_path TO ??',[schema]);
   const sql=fs.readFileSync('src/database/migrations/create_tables.sql','utf8').replace('CREATE EXTENSION IF NOT EXISTS "uuid-ossp";','');
   await db.raw(sql);
+  await db.raw('CREATE TABLE store_order (LIKE public.store_order)');
+  await db.raw('CREATE TABLE store_order_item (LIKE public.store_order_item)');
   await db.raw(fs.readFileSync("src/database/migrations/007_store_vnd_delivery.sql","utf8").replaceAll("public.",schema+"."));
   for (const endpoint of ['/api/categories','/api/products']) {
     const empty=await request('GET',endpoint);assert.equal(empty.status,200);assert.deepEqual(await empty.json(),[]);

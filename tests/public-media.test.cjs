@@ -101,6 +101,9 @@ async function withMediaSchema(fn,{fullProduct=false}={}){
     availability_note text NOT NULL, description text[] NOT NULL DEFAULT '{}', href text NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())`);
    await db('category').insert({category_id:'music',label:'MUSIC'});
+   await db.raw('CREATE TABLE store_order (LIKE public.store_order)');
+   await db.raw('CREATE TABLE store_order_item (LIKE public.store_order_item)');
+   await db.raw('CREATE TABLE product_digital_asset (LIKE public.product_digital_asset INCLUDING ALL)');
   }
   reset();await fn();
  });
@@ -509,6 +512,7 @@ test('public GETs return CDN URLs for synced media only; admin GETs keep /api pa
   assert.equal((await getJson('/videos/v1')).body.teaserUrl,publicMediaUrl(teaser));
   assert.equal((await getJson('/products')).body[0].image_url,publicMediaUrl(prod));
   assert.equal((await getJson('/products/p1')).body.image_url,publicMediaUrl(prod));
+  await db('product_digital_asset').insert({product_id:'p1',file_path:uuid()+'.pdf'});
   const quote=await fetch(apiBase+'/checkout/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:[{productId:'p1',quantity:1}]})});
   assert.equal(quote.status,200);assert.equal((await quote.json()).items[0].imageUrl,publicMediaUrl(prod));
   // Admin CMS reads never rewrite; the stored value is untouched.
