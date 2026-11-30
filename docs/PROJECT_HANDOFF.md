@@ -58,6 +58,7 @@ Sau mốc này chỉ có PR tài liệu được merge, không có thay đổi r
 - Xác nhận thanh toán qua webhook SePay `/api/sepay/webhook` (HMAC) hoặc webhook VietQR `transaction-sync`, kèm đối soát. Outbox email gửi link tải PDF (`/api/downloads/:token`, hạn 30 ngày, tối đa 5 lượt) từ bucket private `lah-store-files`.
 - Đơn thật đầu tiên qua SePay đã thanh toán và nhận email PDF ngày 25/11.
 - Admin có trang Đơn hàng (reconcile, gửi lại email, resolve) và form sản phẩm digital-only (upload ảnh, PDF, nhãn "Thiếu PDF").
+- Từ 30/11 (nhánh `claude/` go-live, chờ merge): sản phẩm DIGITAL luôn tính số lượng 1 mỗi đơn (giỏ FE bỏ nút +/−); sản phẩm AVAILABLE chưa có PDF bị từ chối khi checkout (PRE_ORDER vẫn bán, giao thủ công); sản phẩm có đơn đã trả tiền hoặc đơn chờ/hết hạn trong 1 ngày thì không xoá được và không gỡ được PDF (409 `PRODUCT_HAS_ORDERS`), chỉ chuyển Hết hàng hoặc thay file. Hạn chế còn lại: link tải vẫn trỏ PDF hiện tại của sản phẩm, chưa chốt phiên bản theo đơn.
 - `/api/payments` (MoMo cũ) vẫn mount và trả 503.
 
 ## 4. Cloud đã áp dụng — không chạy lại
