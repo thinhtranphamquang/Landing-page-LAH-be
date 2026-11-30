@@ -1,5 +1,12 @@
 # Changelog — LAH Backend
 
+## 2026-11-30 — Store: tính PDF một lần, chặn bán thiếu PDF, giữ sản phẩm đã bán
+
+- `priceCart` (`src/services/checkoutPricing.service.ts`): gộp dòng trùng `productId`; sản phẩm DIGITAL luôn tính số lượng 1 (trước đây khách có thể trả ×99 mà chỉ nhận 1 link). Sản phẩm DIGITAL đang AVAILABLE mà chưa có `product_digital_asset.file_path` trả 409 `CART_CHANGED` ở quote và tạo đơn; PRE_ORDER vẫn bán (giao thủ công). Đọc sản phẩm có `FOR SHARE OF p`.
+- `DELETE /api/products/:id` và `PUT /api/admin/store-files/products/:id` với `fileName: null`: trả 409 `PRODUCT_HAS_ORDERS` khi sản phẩm nằm trong đơn đã trả tiền hoặc đơn `PENDING_PAYMENT`/`EXPIRED` tạo trong 1 ngày; khoá dòng sản phẩm `FOR UPDATE`. Chỉ chặn gỡ khi đang có PDF, nên PRE_ORDER không PDF vẫn sửa được link YouTube. Thay PDF mới vẫn được.
+- Hạn chế: link tải vẫn trỏ PDF hiện tại của sản phẩm (chưa chốt phiên bản theo đơn); đơn có món giao thủ công vẫn tự thành FULFILLED sau khi gửi email.
+- Codex viết phần lớn test DB và review lần hai; Claude sửa theo review (đơn chưa trả tiền gần đây, khoá dòng, PRE_ORDER không PDF). Kiểm tra: `npm run build`, `npm test` 90/0 (98 skip), `npm run test:db` 166/166 (Postgres local). Chưa deploy.
+
 ## 2026-11-30 — Quy tắc commit
 
 - `AGENTS.md`: thêm quy tắc Conventional Commits và yêu cầu mọi nội dung đưa lên GitHub (commit, tên nhánh, PR, comment review) viết bằng tiếng Anh; tài liệu trong repo vẫn tiếng Việt. Quy tắc giống nhau ở ba repo.

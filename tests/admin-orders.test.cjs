@@ -41,11 +41,11 @@ before(async () => {
 after(async () => { await new Promise(r => server.close(r)); await new Promise(r => upstream.close(r)); await db.destroy(); });
 const req = (method, path, token = 'admin', body) => fetch(base + path, {method, headers: {'Content-Type': 'application/json', ...(token ? {Authorization: 'Bearer ' + token} : {})}, ...(body !== undefined ? {body: JSON.stringify(body)} : {})});
 const tag = crypto.randomBytes(3).toString('hex');
-async function order(extra = {}) {
+async function order(extra = {}, productId = 'p-' + tag) {
   const id = crypto.randomUUID(), code = newOrderCode();
   await db('store_order').insert({id, order_code: code, status: 'PENDING_PAYMENT', customer_email: `buyer-${tag}@example.com`, customer_name: 'Buyer', total: 70000,
     status_token_hash: crypto.randomBytes(32).toString('hex'), transfer_content: code, expires_at: new Date(Date.now() + 600_000), ...extra});
-  await db('store_order_item').insert({order_id: id, product_id: 'p-' + tag, title: 'Item', unit_price: 70000, quantity: 1, line_total: 70000});
+  await db('store_order_item').insert({order_id: id, product_id: productId, title: 'Item', unit_price: 70000, quantity: 1, line_total: 70000});
   return {id, code};
 }
 async function product() {
@@ -178,6 +178,54 @@ test('store file list returns only products that have a delivery PDF', DB, async
   assert.ok(ids.includes(withPdf));
   assert.ok(!ids.includes(withoutPdf));
   assert.ok(!ids.includes(videoOnly));
+});
+
+test('paid order protects its product and existing PDF from removal', DB, async t => {
+  const pid = await product();
+  t.after(() => db('product').where({product_id: pid}).del());
+  const paid = await order({status: 'FULFILLED', paid_at: new Date()}, pid);
+  t.after(() => db('store_order').where({id: paid.id}).del());
+  const [asset] = await db('product_digital_asset').insert({
+    product_id: pid, file_path: crypto.randomUUID() + '.pdf', file_size: 1024,
+  }).returning('*');
+
+  const removed = await req('DELETE', '/products/' + pid);
+  assert.equal(removed.status, 409);
+  assert.equal((await removed.json()).code, 'PRODUCT_HAS_ORDERS');
+  assert.ok(await db('product').where({product_id: pid}).first());
+
+  const cleared = await req('PUT', '/admin/store-files/products/' + pid, 'admin', {fileName: null, youtubeUrl: null});
+  assert.equal(cleared.status, 409);
+  assert.equal((await cleared.json()).code, 'PRODUCT_HAS_ORDERS');
+  assert.deepEqual(await db('product_digital_asset').where({product_id: pid}).first(), asset);
+});
+
+test('a recent unpaid order still protects its product; failed or old unpaid ones do not', DB, async t => {
+  const pid = await product();
+  t.after(() => db('product').where({product_id: pid}).del());
+  const pending = await order({paid_at: null}, pid);
+  t.after(() => db('store_order').where({id: pending.id}).del());
+  const blocked = await req('DELETE', '/products/' + pid);
+  assert.equal(blocked.status, 409);
+  assert.equal((await blocked.json()).code, 'PRODUCT_HAS_ORDERS');
+  // A QR that never got created, and an order expired days ago, can no longer be paid.
+  await db('store_order').where({id: pending.id}).update({status: 'PAYMENT_INIT_FAILED'});
+  const old = await order({status: 'EXPIRED', paid_at: null, created_at: new Date(Date.now() - 2 * 86_400_000)}, pid);
+  t.after(() => db('store_order').where({id: old.id}).del());
+  const removed = await req('DELETE', '/products/' + pid);
+  assert.equal(removed.status, 200);
+  assert.equal(await db('product').where({product_id: pid}).first(), undefined);
+});
+
+test('a sold pre-order without a PDF can still have its video link edited', DB, async t => {
+  const pid = await product();
+  t.after(() => db('product').where({product_id: pid}).del());
+  const paid = await order({status: 'PAID', paid_at: new Date()}, pid);
+  t.after(() => db('store_order').where({id: paid.id}).del());
+  await db('product_digital_asset').insert({product_id: pid, file_path: null, youtube_url: 'https://youtu.be/old'});
+  const saved = await req('PUT', '/admin/store-files/products/' + pid, 'admin', {fileName: null, youtubeUrl: 'https://youtu.be/new'});
+  assert.equal(saved.status, 200);
+  assert.equal((await saved.json()).youtubeUrl, 'https://youtu.be/new');
 });
 
 test('fix4: resolve→PAID does not queue a second email while one is pending', DB, async () => {

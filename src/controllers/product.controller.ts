@@ -92,6 +92,10 @@ export default {
       const old = await productService.getProductById(req.params.id);
       const deleted = await productService.deleteProduct(req.params.id);
 
+      if (deleted === "HAS_ORDERS") {
+        res.status(409).json({ code: "PRODUCT_HAS_ORDERS", message: "Sản phẩm đã có đơn hàng nên không thể xoá. Hãy chuyển trạng thái sang Hết hàng để ngừng bán." });
+        return;
+      }
       if (!deleted) {
         res.status(404).json({ message: "Product not found" });
         return;
