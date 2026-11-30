@@ -1,5 +1,10 @@
 # Changelog — LAH Backend
 
+## 2026-11-30 — Quy tắc commit
+
+- `AGENTS.md`: thêm quy tắc Conventional Commits và yêu cầu mọi nội dung đưa lên GitHub (commit, tên nhánh, PR, comment review) viết bằng tiếng Anh; tài liệu trong repo vẫn tiếng Việt. Quy tắc giống nhau ở ba repo.
+- Chỉ tài liệu: không đổi runtime. Kiểm tra diff và secret; không chạy lại app suites.
+
 ## 2026-11-29 — Public media sang Cloudflare R2 (PR #49, Production `release` `cecefb3`)
 
 - `src/utils/r2.util.ts` mới (API S3 của R2 qua `aws4fetch` 1.0.20, không retry, lỗi chỉ mang HTTP status). `publicMedia.service.ts` ghi, xoá và list trên R2 thay cho bucket public Supabase; URL công khai là `${PUBLIC_MEDIA_BASE_URL}/<name>`; URL Supabase cũ vẫn được chuẩn hoá về `/api/...`. Service tắt nếu thiếu `R2_*` hoặc `PUBLIC_MEDIA_BASE_URL`; khi đó Preview/local không ghi bucket thật.

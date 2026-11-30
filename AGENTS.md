@@ -11,6 +11,7 @@ Repo này chỉ phụ trách Express/TypeScript, API/auth, Knex/PostgreSQL, medi
 ## Quy tắc bắt buộc
 
 - Kiểm tra status/HEAD/diff trước; fetch khi đối chiếu remote. Giữ thay đổi người dùng, không reset/clean/stash để làm sạch baseline. Nhánh mới `claude/` (nhánh cũ trước 23/11 dùng `codex/`); stage explicit file đúng phạm vi. Không tự merge/deploy/ghi Production từ checklist.
+- Commit theo Conventional Commits: `<type>(<scope>): <mô tả>`, type là `feat`/`fix`/`docs`/`style`/`refactor`/`test`/`chore` (scope tuỳ chọn), dòng đầu ≤ 72 ký tự, thể mệnh lệnh, kết thúc bằng dòng `Co-Authored-By` khi agent tạo commit. **Mọi nội dung đưa lên GitHub viết bằng tiếng Anh**: commit message (tiêu đề và thân), tên nhánh, tiêu đề và mô tả PR, comment review. Tài liệu trong repo (AGENTS, handoff, CHANGELOG, specs) vẫn viết tiếng Việt.
 - Giữ TypeScript strict và noEmitOnError, không đưa scaffold `legacy/` trở lại runtime.
 - Mọi route ghi quản trị giữ `requireAdmin`, xác minh Supabase và `app_metadata.role=admin`. Không tin user_metadata/email/client flag hoặc trả thành công khi auth unavailable.
 - Public CMS chỉ Published; draft và media không được lộ. Lỗi DB/Auth/Storage phải được báo đúng, không sample fallback.
