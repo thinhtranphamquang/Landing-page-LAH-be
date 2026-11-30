@@ -37,6 +37,7 @@ before(async () => {
   base = `http://127.0.0.1:${server.address().port}/api`;
 });
 after(async () => {
+  if (DB) await db('product_digital_asset').whereIn('product_id', [ids.pdf, ids.free]).del();
   await new Promise(r => server.close(r)); await new Promise(r => vietqr.server.close(r)); await db.destroy();
 });
 function enable() {
@@ -52,6 +53,9 @@ async function fixtures() {
   await db('category').insert({category_id: 'music', label: 'MUSIC'}).onConflict('category_id').ignore();
   const p = {category_id: 'music', title: 'Songbook PDF', type: 'PDF', delivery_type: 'DIGITAL', price: 99000, status: 'AVAILABLE', ships_on: 'Email', image_url: '/c.png', availability_note: 'Now', description: ['PDF'], href: '/store'};
   await db('product').insert([{...p, product_id: ids.pdf}, {...p, product_id: ids.book, delivery_type: 'PHYSICAL'}, {...p, product_id: ids.sold, status: 'SOLD_OUT'}, {...p, product_id: ids.free, price: 0}]).onConflict('product_id').ignore();
+  await db('product_digital_asset').insert([ids.pdf, ids.free].map(product_id => ({
+    product_id, file_path: crypto.randomUUID() + '.pdf',
+  }))).onConflict('product_id').ignore();
 }
 
 test('normalisePhone: blank is null, separators dropped, bad input refused', () => {
@@ -90,18 +94,18 @@ test('checkout validates body, terms, email and Idempotency-Key before touching 
 test('order snapshots current DB price and returns QR, bank and transfer content', {skip: !DB}, async () => {
   enable(); await fixtures(); vietqr.fail = null;
   await db('product').where({product_id: ids.pdf}).update({price: 120000});
-  const r = await checkout({items: [{productId: ids.pdf, quantity: 2}], customer: {...customer, phone: ' +84 (90) 123-4567 '}, acceptTerms: true});
+  const r = await checkout({items: [{productId: ids.pdf, quantity: 3}], customer: {...customer, phone: ' +84 (90) 123-4567 '}, acceptTerms: true});
   assert.equal(r.status, 201);
   const o = await r.json();
   assert.match(o.orderCode, /^LAH[0-9A-Z]{10}$/); assert.equal(o.transferContent, o.orderCode); assert.ok(o.transferContent.length <= 23);
-  assert.equal(o.amount, 240000); assert.equal(o.currency, 'VND'); assert.equal(o.status, 'PENDING_PAYMENT'); assert.equal(o.qrCode, 'QR:' + o.orderCode);
+  assert.equal(o.amount, 120000); assert.equal(o.currency, 'VND'); assert.equal(o.status, 'PENDING_PAYMENT'); assert.equal(o.qrCode, 'QR:' + o.orderCode);
   assert.deepEqual(o.bank, {bankCode: 'MB', bankName: 'MBBank', bankAccount: '0123456789', accountName: 'LEE ANH HUY'});
   assert.ok(Date.parse(o.expiresAt) - Date.now() > 14 * 60_000);
-  assert.deepEqual(qrCalls().at(-1).body, {bankCode: 'MB', bankAccount: '0123456789', userBankName: 'LEE ANH HUY', content: o.orderCode, qrType: 0, amount: 240000, orderId: o.orderCode, transType: 'C'});
+  assert.deepEqual(qrCalls().at(-1).body, {bankCode: 'MB', bankAccount: '0123456789', userBankName: 'LEE ANH HUY', content: o.orderCode, qrType: 0, amount: 120000, orderId: o.orderCode, transType: 'C'});
   const row = await db('store_order').where({id: o.orderId}).first();
-  assert.equal(row.customer_email, 'fan@example.com'); assert.equal(Number(row.total), 240000);
+  assert.equal(row.customer_email, 'fan@example.com'); assert.equal(Number(row.total), 120000);
   assert.equal(row.customer_phone, '+84901234567'); // optional phone stored normalised
-  assert.deepEqual((await db('store_order_item').where({order_id: o.orderId})).map(i => [i.product_id, Number(i.unit_price), i.quantity, Number(i.line_total)]), [[ids.pdf, 120000, 2, 240000]]);
+  assert.deepEqual((await db('store_order_item').where({order_id: o.orderId})).map(i => [i.product_id, Number(i.unit_price), i.quantity, Number(i.line_total)]), [[ids.pdf, 120000, 1, 120000]]);
   assert.equal(JSON.stringify(o).includes(row.status_token_hash), false);
 });
 
@@ -225,11 +229,13 @@ test('fix: expiring order is reconciled with VietQR once before being marked EXP
   assert.equal((await r.json()).status, 'PAID');
 });
 
-test('fix: order total above the VietQR cap is rejected before creating an order', {skip: !DB}, async () => {
+test('fix: order total above the VietQR cap is rejected before creating an order', {skip: !DB}, async t => {
   enable(); await fixtures();
   await db('product').insert({product_id: ids.pdf + '-big', category_id: 'music', title: 'Big', type: 'PDF', delivery_type: 'DIGITAL', price: 99999999, status: 'AVAILABLE', ships_on: 'Email', image_url: '/c.png', availability_note: 'Now', description: ['x'], href: '/store'}).onConflict('product_id').ignore();
   const before = qrCalls().length;
-  const r = await checkout({items: [{productId: ids.pdf + '-big', quantity: 2}], customer, acceptTerms: true});
+  t.after(() => db('product').where({product_id: ids.pdf + '-big'}).del());
+  await db('product_digital_asset').insert({product_id: ids.pdf + '-big', file_path: crypto.randomUUID() + '.pdf'});
+  const r = await checkout({items: [{productId: ids.pdf + '-big', quantity: 1}, {productId: ids.pdf, quantity: 1}], customer, acceptTerms: true});
   assert.equal(r.status, 409); assert.equal((await r.json()).code, 'AMOUNT_TOO_LARGE');
   assert.equal(qrCalls().length, before);
 });
