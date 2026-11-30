@@ -4,7 +4,7 @@ import Ajv from 'ajv';
 import { randomUUID } from 'crypto';
 import { requireAdmin } from '../middlewares/authGuard.mdw';
 import db from '../utils/db.util';
-import { hasPaidOrders } from '../services/product.service';
+import { hasOrdersToHonour } from '../services/product.service';
 import { STORE_FILE_NAME, STORE_FILES_BUCKET, storeStorageConfig } from '../utils/storeFiles.util';
 
 export const MAX_STORE_FILE_BYTES = 50 * 1024 * 1024;
@@ -55,10 +55,6 @@ adminStoreFilesRouter.put('/products/:productId', async (req, res) => {
   const { fileName, youtubeUrl } = req.body as { fileName: string | null; youtubeUrl: string | null };
   try {
     if (!await db('product').where({ product_id: req.params.productId }).first()) { res.status(404).json({ message: 'Không tìm thấy sản phẩm.' }); return; }
-    // Buyers' download links resolve to this product's PDF: it may be replaced, never removed once sold.
-    if (!fileName && await hasPaidOrders(db, req.params.productId)) {
-      res.status(409).json({ code: 'PRODUCT_HAS_ORDERS', message: 'Sản phẩm đã có đơn thanh toán nên không thể gỡ file PDF. Chỉ có thể thay bằng file mới.' }); return;
-    }
     let fileSize: number | null = null;
     if (fileName) {
       const config = storeStorageConfig();
@@ -73,7 +69,18 @@ adminStoreFilesRouter.put('/products/:productId', async (req, res) => {
       fileSize = Number(info.data.size);
     }
     const row = { product_id: req.params.productId, file_path: fileName, file_size: fileSize, youtube_url: youtubeUrl, updated_at: new Date() };
-    const [saved] = await db('product_digital_asset').insert(row).onConflict('product_id').merge().returning('*');
+    const saved = await db.transaction(async trx => {
+      // Buyers' download links resolve to this product's PDF: once sold it may be replaced, never removed.
+      // The product row lock pairs with the FOR SHARE in priceCart, as in product delete.
+      if (!fileName) {
+        await trx('product').where({ product_id: req.params.productId }).forUpdate().first('product_id');
+        const current = await trx('product_digital_asset').where({ product_id: req.params.productId }).first('file_path');
+        if (current?.file_path && await hasOrdersToHonour(trx, req.params.productId)) return null;
+      }
+      const [upserted] = await trx('product_digital_asset').insert(row).onConflict('product_id').merge().returning('*');
+      return upserted;
+    });
+    if (!saved) { res.status(409).json({ code: 'PRODUCT_HAS_ORDERS', message: 'Sản phẩm đã có đơn hàng nên không thể gỡ file PDF. Chỉ có thể thay bằng file mới.' }); return; }
     res.json(view(req.params.productId, saved));
   } catch { res.status(503).json({ message: 'Chưa lưu được file sản phẩm. Thử lại.' }); }
 });

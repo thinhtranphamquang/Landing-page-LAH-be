@@ -19,7 +19,8 @@ export async function priceCart(input: CartInput, conn: Knex | Knex.Transaction 
     .map(([productId, quantity]) => ({ productId, quantity }));
   const products = await conn('product as p').leftJoin('product_digital_asset as a', 'a.product_id', 'p.product_id')
     .select('p.product_id', 'p.title', 'p.type', 'p.delivery_type', 'p.price', 'p.status', 'p.image_url', 'a.file_path')
-    .whereIn('p.product_id', lines.map(item => item.productId));
+    .whereIn('p.product_id', lines.map(item => item.productId))
+    .forShare('p'); // inside createOrder: a concurrent product delete waits until this order is committed
   const unavailable = lines.filter(item => !products.some(p => p.product_id === item.productId && sellable(p)));
   if (unavailable.length) throw new CartError('CART_CHANGED', unavailable.map(item => item.productId));
   const items = lines.map(item => {

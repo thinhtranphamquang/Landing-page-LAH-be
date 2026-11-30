@@ -91,19 +91,24 @@ export default {
   },
 
   // Paid orders keep pointing at the product and its PDF (downloads, manual delivery),
-  // so a sold product can only be retired (SOLD_OUT), never deleted.
+  // so a sold product can only be retired (SOLD_OUT), never deleted. The row lock pairs
+  // with the FOR SHARE in priceCart, so an order being created right now is seen here.
   deleteProduct: async (id: string): Promise<number | "HAS_ORDERS"> => {
     return db.transaction(async (trx) => {
       const product = await trx("product").where("product_id", id).forUpdate().first("product_id");
       if (!product) return 0;
-      if (await hasPaidOrders(trx, id)) return "HAS_ORDERS";
+      if (await hasOrdersToHonour(trx, id)) return "HAS_ORDERS";
       return (await trx("product").where("product_id", id).del()) ?? 0;
     });
   },
 };
 
-export async function hasPaidOrders(conn: Knex | Knex.Transaction, productId: string): Promise<boolean> {
+// Paid orders, plus recent unpaid ones that a late bank transfer can still turn into PAID.
+export async function hasOrdersToHonour(conn: Knex | Knex.Transaction, productId: string): Promise<boolean> {
   const row = await conn("store_order_item as i").join("store_order as o", "o.id", "i.order_id")
-    .where("i.product_id", productId).whereNotNull("o.paid_at").first("i.order_id");
+    .where("i.product_id", productId)
+    .andWhere((q) => q.whereNotNull("o.paid_at")
+      .orWhere((recent) => recent.whereIn("o.status", ["PENDING_PAYMENT", "EXPIRED"]).where("o.created_at", ">", conn.raw("now() - interval '1 day'"))))
+    .first("i.order_id");
   return !!row;
 }
