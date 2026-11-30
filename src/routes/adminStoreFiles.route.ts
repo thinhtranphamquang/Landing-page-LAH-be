@@ -4,6 +4,7 @@ import Ajv from 'ajv';
 import { randomUUID } from 'crypto';
 import { requireAdmin } from '../middlewares/authGuard.mdw';
 import db from '../utils/db.util';
+import { hasPaidOrders } from '../services/product.service';
 import { STORE_FILE_NAME, STORE_FILES_BUCKET, storeStorageConfig } from '../utils/storeFiles.util';
 
 export const MAX_STORE_FILE_BYTES = 50 * 1024 * 1024;
@@ -54,6 +55,10 @@ adminStoreFilesRouter.put('/products/:productId', async (req, res) => {
   const { fileName, youtubeUrl } = req.body as { fileName: string | null; youtubeUrl: string | null };
   try {
     if (!await db('product').where({ product_id: req.params.productId }).first()) { res.status(404).json({ message: 'Không tìm thấy sản phẩm.' }); return; }
+    // Buyers' download links resolve to this product's PDF: it may be replaced, never removed once sold.
+    if (!fileName && await hasPaidOrders(db, req.params.productId)) {
+      res.status(409).json({ code: 'PRODUCT_HAS_ORDERS', message: 'Sản phẩm đã có đơn thanh toán nên không thể gỡ file PDF. Chỉ có thể thay bằng file mới.' }); return;
+    }
     let fileSize: number | null = null;
     if (fileName) {
       const config = storeStorageConfig();
