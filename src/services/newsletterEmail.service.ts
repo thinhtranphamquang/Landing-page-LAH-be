@@ -45,7 +45,7 @@ export function readNewsletterToken(token: unknown, purpose: NewsletterToken['pu
   } catch { return null; }
 }
 
-export type EmailPayload = { from: string; to: string[]; subject: string; html: string; text: string };
+export type EmailPayload = { from: string; to: string[]; subject: string; html: string; text: string; reply_to?: string };
 export function confirmationEmail(id: string, email: string, nonce: string, expires: number): EmailPayload {
   const config = newsletterConfig();
   const confirm = config.publicUrl + '/newsletter/confirm#token=' + signNewsletterToken({ id, purpose: 'confirm', nonce, expires });
