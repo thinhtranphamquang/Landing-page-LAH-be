@@ -101,6 +101,18 @@ test('fix3: webhook for a payment already found by reconcile under another refer
   assert.equal(await status(o.id), 'NEEDS_REVIEW');
 });
 
+test('a late webhook for the first payment of an order already under review is the same payment', DB, async () => {
+  const o = await order();
+  const t = Math.floor(Date.now() / 1000);
+  await reconcileOrder(o.id, client(paid('FT-A-' + o.code, 50000, t)));
+  const extra = await recordPayment({referenceNumber: 'FT-X-' + o.code, providerTransactionId: 'x', amount: 50000, transType: 'C', content: o.code, bankAccount: null, transactionTime: new Date((t + 1800) * 1000), orderCode: o.code, source: 'RECONCILE'}, null);
+  assert.equal(extra.matchResult, 'ALREADY_PAID');
+  assert.equal(await status(o.id), 'NEEDS_REVIEW');
+  const late = await recordPayment({referenceNumber: 'FT-B-' + o.code, providerTransactionId: 'y', amount: 50000, transType: 'C', content: o.code, bankAccount: null, transactionTime: new Date((t + 20) * 1000), orderCode: o.code, source: 'WEBHOOK'}, null);
+  assert.equal(late.matchResult, 'SAME_PAYMENT');
+  assert.equal(await status(o.id), 'NEEDS_REVIEW');
+});
+
 
 test('sepay: reconcile through the SePay transactions API marks the order paid with provider SEPAY', DB, async () => {
   const {createSepayProvider, readSepayConfig} = require('../dist/services/payments/sepay.provider');

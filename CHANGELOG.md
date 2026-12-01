@@ -1,5 +1,11 @@
 # Changelog — LAH Backend
 
+## 2026-12-01 — Giữ cờ NEEDS_REVIEW khi gửi email đơn hàng (M4)
+
+- `dispatchFulfillmentEmail`: sau khi gửi email chỉ chuyển đơn `PAID` → `FULFILLED`. Đơn `NEEDS_REVIEW` (ví dụ khách chuyển tiền hai lần) giữ nguyên trạng thái và `review_reason`, chỉ ghi `fulfilled_at`; Admin chấp nhận `PAID` thì vẫn về `FULFILLED` như cũ.
+- `recordPayment`: kiểm tra "cùng một khoản từ nguồn khác" (`SAME_PAYMENT`) áp dụng cả cho đơn `NEEDS_REVIEW` đã có `paid_at`, để webhook báo trễ khoản đầu tiên không bị tính là lần trả thứ ba (Codex review phát hiện).
+- Kiểm tra: `npm run build`, `npm test` 91/0, `npm run test:db` 169/169 (Postgres local, 2 test mới). Chưa deploy.
+
 ## 2026-12-01 — Email đơn hàng trỏ về email hỗ trợ
 
 - `buildFulfillmentEmail` (`src/services/orderFulfillment.service.ts`): đặt `reply_to` = email hỗ trợ đã công khai (`STORE_SUPPORT_EMAIL`), thêm dòng hướng dẫn liên hệ trong 7 ngày kèm mã đơn và link `https://www.leeanhhuy.com/refund-policy`. `EmailPayload` có trường tùy chọn `reply_to`. Email đã chuẩn bị trước đó (payload đã lưu) không đổi.
