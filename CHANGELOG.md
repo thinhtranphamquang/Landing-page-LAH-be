@@ -1,5 +1,10 @@
 # Changelog — LAH Backend
 
+## 2026-12-01 — Email đơn hàng trỏ về email hỗ trợ
+
+- `buildFulfillmentEmail` (`src/services/orderFulfillment.service.ts`): đặt `reply_to` = email hỗ trợ đã công khai (`STORE_SUPPORT_EMAIL`), thêm dòng hướng dẫn liên hệ trong 7 ngày kèm mã đơn và link `https://www.leeanhhuy.com/refund-policy`. `EmailPayload` có trường tùy chọn `reply_to`. Email đã chuẩn bị trước đó (payload đã lưu) không đổi.
+- Kiểm tra: `npm run build`, `npm test` 91/0 (98 skip, test mới cho `reply_to` và nội dung). `test:db` chưa chạy lại vì Docker không chạy; thay đổi chỉ ở template email. Chưa deploy.
+
 ## 2026-11-30 — Store: tính PDF một lần, chặn bán thiếu PDF, giữ sản phẩm đã bán
 
 - `priceCart` (`src/services/checkoutPricing.service.ts`): gộp dòng trùng `productId`; sản phẩm DIGITAL luôn tính số lượng 1 (trước đây khách có thể trả ×99 mà chỉ nhận 1 link). Sản phẩm DIGITAL đang AVAILABLE mà chưa có `product_digital_asset.file_path` trả 409 `CART_CHANGED` ở quote và tạo đơn; PRE_ORDER vẫn bán (giao thủ công). Đọc sản phẩm có `FOR SHARE OF p`.

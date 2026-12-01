@@ -8,6 +8,9 @@ export const FULFILLMENT_RETRY_WINDOW_MS = 23 * 3_600_000; // stays inside Resen
 export const DOWNLOAD_TTL_MS = 30 * 24 * 3_600_000;
 export const MAX_DOWNLOADS = 5;
 const MAX_ATTEMPTS = 6;
+// Published on the storefront (footer, checkout, Refunds & Support page); replies to order emails go here.
+export const STORE_SUPPORT_EMAIL = 'huytackebong2004@gmail.com';
+export const REFUND_POLICY_URL = 'https://www.leeanhhuy.com/refund-policy';
 
 // Called inside the payment transaction: the email exists iff the order became PAID.
 export async function insertFulfillmentEmail(trx: Knex.Transaction, orderId: string): Promise<string> {
@@ -46,9 +49,9 @@ export function buildFulfillmentEmail(input: FulfillmentEmailInput, config: { fr
     + (item.youtubeUrl ? `<br><a href="${escapeHtml(item.youtubeUrl)}" style="color:#202020">Watch video</a>` : '')
     + `</td><td style="padding:12px 0;border-bottom:1px solid #ddd;text-align:right">${vnd(item.lineTotal)}</td></tr>`).join('');
   return {
-    from: config.from, to: [input.customerEmail], subject: `Your LAH order ${input.orderCode}`,
-    text: `Thank you, ${input.customerName}.\n\nWe received your payment for order ${input.orderCode}.\n\n${lines}\n\nTotal: ${vnd(input.total)}\n\nKeep this email: the links are personal. Reply to this email if you need help.\n\nLAH — Lee Anh Huy`,
-    html: `<div style="background:#f2f2f2;padding:32px 16px;color:#202020;font-family:Arial,sans-serif"><div style="max-width:560px;margin:auto;background:white;padding:32px"><p style="font-size:28px;font-weight:bold">LAH</p><h1 style="font-size:24px">Thank you, ${escapeHtml(input.customerName)}</h1><p>We received your payment for order <strong>${escapeHtml(input.orderCode)}</strong>.</p><table style="width:100%;border-collapse:collapse">${rows}<tr><td style="padding:12px 0"><strong>Total</strong></td><td style="padding:12px 0;text-align:right"><strong>${vnd(input.total)}</strong></td></tr></table><p>Keep this email: the links are personal. Reply to this email if you need help.</p><p>LAH — Lee Anh Huy</p></div></div>`,
+    from: config.from, to: [input.customerEmail], reply_to: STORE_SUPPORT_EMAIL, subject: `Your LAH order ${input.orderCode}`,
+    text: `Thank you, ${input.customerName}.\n\nWe received your payment for order ${input.orderCode}.\n\n${lines}\n\nTotal: ${vnd(input.total)}\n\nKeep this email: the links are personal.\n\nNeed help? Reply to this email or write to ${STORE_SUPPORT_EMAIL} within 7 days of payment, with your order code ${input.orderCode}. Refunds & Support: ${REFUND_POLICY_URL}\n\nLAH — Lee Anh Huy`,
+    html: `<div style="background:#f2f2f2;padding:32px 16px;color:#202020;font-family:Arial,sans-serif"><div style="max-width:560px;margin:auto;background:white;padding:32px"><p style="font-size:28px;font-weight:bold">LAH</p><h1 style="font-size:24px">Thank you, ${escapeHtml(input.customerName)}</h1><p>We received your payment for order <strong>${escapeHtml(input.orderCode)}</strong>.</p><table style="width:100%;border-collapse:collapse">${rows}<tr><td style="padding:12px 0"><strong>Total</strong></td><td style="padding:12px 0;text-align:right"><strong>${vnd(input.total)}</strong></td></tr></table><p>Keep this email: the links are personal.</p><p>Need help? Reply to this email or write to <a href="mailto:${STORE_SUPPORT_EMAIL}" style="color:#202020">${STORE_SUPPORT_EMAIL}</a> within 7 days of payment, with your order code <strong>${escapeHtml(input.orderCode)}</strong>. <a href="${REFUND_POLICY_URL}" style="color:#202020">Refunds &amp; Support</a></p><p>LAH — Lee Anh Huy</p></div></div>`,
   };
 }
 

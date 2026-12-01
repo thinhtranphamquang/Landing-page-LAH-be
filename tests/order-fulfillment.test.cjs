@@ -104,6 +104,18 @@ test('email html escapes product titles and customer name', () => {
   assert.equal(/VietQR|SePay/i.test(p.text + p.html), false);
 });
 
+test('order email routes replies and help requests to the published support address', () => {
+  const p = buildFulfillmentEmail({orderCode: 'LAH0000000002', customerName: 'Fan', customerEmail: 'fan@example.com', total: 50000,
+    items: [{title: 'Tab', quantity: 1, lineTotal: 50000, downloadUrl: 'https://api.example.com/api/downloads/x', youtubeUrl: null}]},
+    {from: 'LAH <store@example.com>'});
+  assert.equal(p.reply_to, 'huytackebong2004@gmail.com');
+  for (const body of [p.text, p.html]) {
+    assert.ok(body.includes('huytackebong2004@gmail.com'));
+    assert.ok(body.includes('https://www.leeanhhuy.com/refund-policy'));
+    assert.ok(body.includes('LAH0000000002'));
+  }
+});
+
 test('download redirects to a 60s signed URL signed with the service key, then enforces expiry and max downloads', DB, async () => {
   const o = await paidOrder(), s = sender();
   await dispatchFulfillmentEmail(s.send, o.emailId);
