@@ -147,6 +147,16 @@ test('download refuses unpaid review orders and refunded orders but allows a pai
   assert.equal((await get()).status, 404);
 });
 
+test('delivering to an order under review keeps the NEEDS_REVIEW flag', DB, async () => {
+  const o = await paidOrder(), s = sender();
+  await db('store_order').where({id: o.id}).update({status: 'NEEDS_REVIEW', review_reason: 'ALREADY_PAID'});
+  assert.equal(await dispatchFulfillmentEmail(s.send, o.emailId), 'sent');
+  const order = await db('store_order').where({id: o.id}).first();
+  assert.equal(order.status, 'NEEDS_REVIEW');
+  assert.equal(order.review_reason, 'ALREADY_PAID');
+  assert.ok(order.fulfilled_at);
+});
+
 test('items without a file still get a confirmation email without download links', DB, async () => {
   const o = await paidOrder({withFile: false}), s = sender();
   assert.equal(await dispatchFulfillmentEmail(s.send, o.emailId), 'sent');
