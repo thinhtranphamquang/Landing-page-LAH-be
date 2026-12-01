@@ -137,7 +137,10 @@ export async function dispatchFulfillmentEmail(send: Sender = sendStoreEmail, jo
         status: 'Sent', provider_id: providerId, sent_at: new Date(), payload: {}, error_code: null, lease_id: null, lease_until: null,
       });
       const order = await trx('store_order').where({ id: job.order_id }).forUpdate().first();
-      if (canTransition(order.status, 'FULFILLED')) await trx('store_order').where({ id: order.id }).update({ status: 'FULFILLED', fulfilled_at: new Date(), updated_at: new Date() });
+      // Only a plain PAID order completes here. An order flagged NEEDS_REVIEW (e.g. paid twice) keeps its flag until
+      // an admin resolves it; the delivery is still recorded, and resolve→PAID then lands on FULFILLED.
+      if (order.status === 'PAID' && canTransition(order.status, 'FULFILLED')) await trx('store_order').where({ id: order.id }).update({ status: 'FULFILLED', fulfilled_at: new Date(), updated_at: new Date() });
+      else if (order.status === 'NEEDS_REVIEW' && !order.fulfilled_at) await trx('store_order').where({ id: order.id }).update({ fulfilled_at: new Date(), updated_at: new Date() });
     });
     return 'sent';
   } catch (error) {

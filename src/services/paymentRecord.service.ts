@@ -68,7 +68,9 @@ export async function recordPayment(input: IncomingPayment, expectedAccount: str
     if (input.transType === 'D') matchResult = 'DEBIT_IGNORED';
     else if (expectedAccount && input.bankAccount && input.bankAccount !== expectedAccount) matchResult = 'WRONG_ACCOUNT';
     else if (!order) matchResult = 'UNKNOWN_ORDER';
-    else if (['PAID', 'FULFILLED'].includes(order.status) && await isSamePaymentFromOtherSource(trx, order.id, input)) matchResult = 'SAME_PAYMENT';
+    // A paid order under review (e.g. after a real second transfer) can still receive a late report of its first payment.
+    else if ((['PAID', 'FULFILLED'].includes(order.status) || (order.status === 'NEEDS_REVIEW' && order.paid_at))
+      && await isSamePaymentFromOtherSource(trx, order.id, input)) matchResult = 'SAME_PAYMENT';
     else if (['REFUNDED', 'CANCELLED', 'PAYMENT_INIT_FAILED'].includes(order.status)) matchResult = 'ORDER_CLOSED'; // money for an order that can no longer be paid
     else if (['PAID', 'FULFILLED', 'NEEDS_REVIEW'].includes(order.status)) matchResult = 'ALREADY_PAID';
     // Lateness uses the bank's transaction time when known, so a payment made just before expiry still counts.
