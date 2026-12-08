@@ -4,7 +4,7 @@
 
 - `POST /api/admin/orders/:id/customer-email` (requireAdmin): đổi email nhận hàng của đơn đã thanh toán kèm ghi chú bắt buộc; vô hiệu mọi link tải đang còn hạn (địa chỉ cũ có thể là của người khác), xếp email giao hàng mới; từ chối khi đang có email Pending. Đơn bị cờ `EMAIL_BOUNCED` trở về `PAID` rồi thành `FULFILLED` khi gửi xong; cờ kiểm tra thanh toán khác giữ nguyên. Ghi audit (email đã che) vào `review_reason`.
 - `POST /api/resend/webhook` (mount trước `express.json()`, chữ ký Svix, env `RESEND_WEBHOOK_SECRET`, thiếu thì 503): sự kiện `email.bounced` của email đơn hàng gắn `error_code=BOUNCED` và chuyển đơn sang `NEEDS_REVIEW` nếu người nhận vẫn là email hiện tại. Không cần migration.
-- Kiểm tra: `npm run build`, `npm test` 93/0, `npm run test:db` 169/169 (file test mới `order-email-recovery`). Chưa deploy; webhook cần người dùng tạo ở Resend và đặt secret trên Vercel.
+- Kiểm tra: `npm run build`, `npm test` 93/0, `npm run test:db` 169/169 (file test mới `order-email-recovery`). Đã lên Production 08/12 (`release` `f506db1`, PR #60 → #61); người dùng đã tạo webhook Resend (`email.bounced`), đặt `RESEND_WEBHOOK_SECRET` và thử bounce thành công trên đơn test.
 
 ## 2026-12-01 — Giữ cờ NEEDS_REVIEW khi gửi email đơn hàng (M4)
 

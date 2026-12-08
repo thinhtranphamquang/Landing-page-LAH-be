@@ -1,6 +1,6 @@
 # LAH — Hiện trạng liên repo
 
-Snapshot ngày **27/11/2026**, giờ Asia/Bangkok (UTC+7). Bản này được đối chiếu với Git (`origin/main`, `origin/release`) và bằng chứng triển khai ghi ở các mục dưới. Đây không phải trạng thái cloud trực tiếp: trước khi làm việc phụ thuộc cloud, hãy fetch và kiểm tra lại.
+Snapshot ngày **08/12/2026**, giờ Asia/Bangkok (UTC+7). Bản này được đối chiếu với Git (`origin/main`, `origin/release`) và bằng chứng triển khai ghi ở các mục dưới. Đây không phải trạng thái cloud trực tiếp: trước khi làm việc phụ thuộc cloud, hãy fetch và kiểm tra lại.
 
 ## Cách dùng file này
 
@@ -22,13 +22,13 @@ Snapshot ngày **27/11/2026**, giờ Asia/Bangkok (UTC+7). Bản này được �
 
 ## 2. Production hiện tại
 
-Runtime Production đã xác nhận (FE/Admin 26/11, BE 29/11):
+Runtime Production đã xác nhận ngày 08/12:
 
 | Repo | Production | Ghi chú |
 | --- | --- | --- |
-| FE | `release` `52e4d79` | Vercel có `VITE_API_URL`, `VITE_SUPABASE_URL` |
-| BE | `release` `cecefb3` (29/11, public media trên R2) | `CHECKOUT_ENABLED=true` (người dùng bật 25/11), đủ `SEPAY_*`, `PUBLIC_API_URL`, `CRON_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`; `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_PUBLIC_BUCKET` (sensitive) và `PUBLIC_MEDIA_BASE_URL=https://media.leeanhhuy.com` chỉ ở Production (Preview không có, nên Preview không đồng bộ media); `VIETQR_*` chưa đủ |
-| Admin | `main` `08de78a` | — |
+| FE | `release` `aeb8067` | Vercel có `VITE_API_URL`, `VITE_SUPABASE_URL` |
+| BE | `release` `f506db1` | `CHECKOUT_ENABLED=true` (người dùng bật 25/11), đủ `SEPAY_*`, `PUBLIC_API_URL`, `CRON_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_WEBHOOK_SECRET` (đặt 08/12, chỉ Production); `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_PUBLIC_BUCKET` (sensitive) và `PUBLIC_MEDIA_BASE_URL=https://media.leeanhhuy.com` chỉ ở Production (Preview không có, nên Preview không đồng bộ media); `VIETQR_*` chưa đủ |
+| Admin | `main` `710ada6` | — |
 
 Sau mốc này chỉ có PR tài liệu được merge, không có thay đổi runtime. Muốn biết SHA mới nhất thì `git fetch` rồi xem `origin/release` hoặc `origin/main`; đừng dựa vào bảng này.
 
@@ -57,8 +57,11 @@ Sau mốc này chỉ có PR tài liệu được merge, không có thay đổi r
 - `/api/checkout/quote` tính lại giá ở server. `POST /api/checkout` nhận Idempotency-Key, tạo đơn digital-only và QR theo `paymentMethod` (SEPAY/VIETQR), kèm SĐT tùy chọn.
 - Xác nhận thanh toán qua webhook SePay `/api/sepay/webhook` (HMAC) hoặc webhook VietQR `transaction-sync`, kèm đối soát. Outbox email gửi link tải PDF (`/api/downloads/:token`, hạn 30 ngày, tối đa 5 lượt) từ bucket private `lah-store-files`.
 - Đơn thật đầu tiên qua SePay đã thanh toán và nhận email PDF ngày 25/11.
-- Admin có trang Đơn hàng (reconcile, gửi lại email, resolve) và form sản phẩm digital-only (upload ảnh, PDF, nhãn "Thiếu PDF").
-- Từ 30/11 (nhánh `claude/` go-live, chờ merge): sản phẩm DIGITAL luôn tính số lượng 1 mỗi đơn (giỏ FE bỏ nút +/−); sản phẩm AVAILABLE chưa có PDF bị từ chối khi checkout (PRE_ORDER vẫn bán, giao thủ công); sản phẩm có đơn đã trả tiền hoặc đơn chờ/hết hạn trong 1 ngày thì không xoá được và không gỡ được PDF (409 `PRODUCT_HAS_ORDERS`), chỉ chuyển Hết hàng hoặc thay file. Hạn chế còn lại: link tải vẫn trỏ PDF hiện tại của sản phẩm, chưa chốt phiên bản theo đơn.
+- Email giao hàng không ghi tên cổng thanh toán. Trang thanh toán (QR, đã thanh toán, hết hạn) hiện email nhận link tải kèm link liên hệ hỗ trợ; FE giữ email này trong sessionStorage của tab vì API không trả lại.
+- Sửa email sai: Admin dùng mục "Đổi email nhận hàng" (`POST /api/admin/orders/:id/customer-email`, bắt buộc ghi chú) cho đơn đã thanh toán. BE vô hiệu mọi link tải còn hạn, gửi email giao hàng mới, từ chối khi đang có email Pending; ghi audit (email đã che) vào `review_reason`.
+- Email bị trả về: webhook Resend `POST /api/resend/webhook` (chữ ký Svix, `RESEND_WEBHOOK_SECRET`, chỉ sự kiện `email.bounced`, thiếu secret thì 503). Email đơn hàng bị trả về được gắn `BOUNCED` và đơn chuyển "Cần kiểm tra"; sau khi đổi email, đơn về `PAID` rồi `FULFILLED` khi gửi xong. Cờ kiểm tra thanh toán khác không bị xoá khi đổi email.
+- Admin có trang Đơn hàng (reconcile, gửi lại email, đổi email nhận hàng, resolve) và form sản phẩm digital-only (upload ảnh, PDF, nhãn "Thiếu PDF").
+- Từ 30/11: sản phẩm DIGITAL luôn tính số lượng 1 mỗi đơn (giỏ FE bỏ nút +/−); sản phẩm AVAILABLE chưa có PDF bị từ chối khi checkout (PRE_ORDER vẫn bán, giao thủ công); sản phẩm có đơn đã trả tiền hoặc đơn chờ/hết hạn trong 1 ngày thì không xoá được và không gỡ được PDF (409 `PRODUCT_HAS_ORDERS`), chỉ chuyển Hết hàng hoặc thay file. Hạn chế còn lại: link tải vẫn trỏ PDF hiện tại của sản phẩm, chưa chốt phiên bản theo đơn.
 - `/api/payments` (MoMo cũ) vẫn mount và trả 503.
 
 ## 4. Cloud đã áp dụng — không chạy lại
@@ -102,9 +105,11 @@ Không `db push`/reset, không áp lại chỉ vì version khác tên file. Các
 
 - Kết quả local/fixture ngày 26/11: BE `730d684` `npm test` 83 pass/0 fail (92 skip vì cần DB), `npm run test:db` 159/159; Admin 54/54 + build; FE build + 56/56, resource-build 5/5.
 - Kết quả local ngày 29/11 (BE PR #49, R2): `npm test` 90 pass/0 fail, `npm run test:db` 161/161.
+- Kết quả local ngày 08/12 (đợt sửa email đơn hàng): BE `npm test` 93/0, `npm run test:db` 169/169; Admin 55/55 + build; FE 68/68 + build, resource-build 5/5.
 - Production đã kiểm:
   - Ngày 29/11 (sau deploy `cecefb3`): `/api/news|music|videos|products` trả URL `media.leeanhhuy.com`, không còn URL Supabase. Lần đọc thứ hai `cf-cache-status: HIT`; MP4 Range trả 206; teaser phát trên trang chủ.
   - `media:reconcile` sau deploy: added 0, failed 0.
+  - Ngày 08/12: webhook Resend trả 401 khi sai chữ ký. Người dùng thử trên đơn test LAH33DSYXVULG: đổi email sang `bounced@resend.dev` → Resend báo bounce → đơn bị gắn cờ (log `store_email_bounced: flagged`) → đổi sang email thật → gửi lại thành công, đơn về FULFILLED, chỉ link mới còn hiệu lực.
   - Trước đó: webhook SePay trả 401 khi sai chữ ký; đơn SePay thật thành công.
 - Chưa kiểm: nén/upload teaser thật trên Production; thiết bị iOS/Android thật cho video; VietQR sandbox.
 - Kết quả local/fixture không thay thế nghiệm thu Production. `/health` và `/ready` không chứng minh nghiệp vụ.
