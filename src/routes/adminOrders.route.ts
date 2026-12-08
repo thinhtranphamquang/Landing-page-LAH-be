@@ -6,6 +6,7 @@ import { canTransition } from '../services/orderState';
 import { providerForOrder, reconcileOrder } from '../services/order.service';
 import { insertFulfillmentEmail } from '../services/orderFulfillment.service';
 import { enqueueFulfillment, nudgeFulfillment } from '../services/orderFulfillmentQueue.service';
+import { EMAIL_BOUNCED_REASON } from './resendWebhook.route';
 
 const STATUSES = ['PENDING_PAYMENT', 'PAYMENT_INIT_FAILED', 'EXPIRED', 'PAID', 'FULFILLED', 'NEEDS_REVIEW', 'REFUNDED', 'CANCELLED'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -13,6 +14,10 @@ const PAGE_SIZE = 50;
 const validResolve = new Ajv().compile({ type: 'object', additionalProperties: false, required: ['to', 'note'], properties: {
   to: { enum: ['PAID', 'REFUNDED', 'CANCELLED'] }, note: { type: 'string', minLength: 3, maxLength: 500 },
 } });
+const validEmailChange = new Ajv().compile({ type: 'object', additionalProperties: false, required: ['email', 'note'], properties: {
+  email: { type: 'string', maxLength: 254, pattern: '^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+$' }, note: { type: 'string', minLength: 3, maxLength: 300 },
+} });
+const maskEmail = (value: string) => value.replace(/^(.)[^@]*(@.*)$/, '$1***$2');
 const iso = (value: unknown) => (value ? new Date(value as string).toISOString() : null);
 const summary = (o: Record<string, any>) => ({ id: o.id, orderCode: o.order_code, status: o.status, customerEmail: o.customer_email, customerName: o.customer_name,
   customerPhone: o.customer_phone ?? null, total: Number(o.total), createdAt: iso(o.created_at), paidAt: iso(o.paid_at), reviewReason: o.review_reason ?? null, paymentMethod: o.payment_method ?? 'VIETQR' });
@@ -95,6 +100,42 @@ adminOrdersRouter.post('/:id/resend-email', async (req, res) => {
     if (emailId === 'missing') { res.status(404).json({ code: 'ORDER_NOT_FOUND' }); return; }
     if (emailId === 'unpaid') { res.status(409).json({ code: 'ORDER_NOT_PAID', message: 'Chỉ gửi lại email cho đơn đã thanh toán.' }); return; }
     await nudgeFulfillment(emailId).catch(() => {});
+    res.status(202).json({ queued: true });
+  } catch { res.status(503).json({ code: 'ORDERS_UNAVAILABLE' }); }
+});
+
+// Fix a mistyped or bounced delivery address, then resend. Links already emailed to the old address are revoked,
+// because that address may belong to someone else.
+adminOrdersRouter.post('/:id/customer-email', async (req, res) => {
+  if (!UUID.test(req.params.id)) { res.status(404).json({ code: 'ORDER_NOT_FOUND' }); return; }
+  if (typeof req.body?.email === 'string') req.body.email = req.body.email.trim(); // pasted addresses often carry spaces
+  if (!validEmailChange(req.body)) { res.status(400).json({ code: 'INVALID_EMAIL', message: 'Nhập email hợp lệ và ghi chú (ít nhất 3 ký tự).' }); return; }
+  const email = (req.body.email as string).trim();
+  const note = (req.body.note as string).trim();
+  try {
+    const result = await db.transaction(async trx => {
+      const order = await trx('store_order').where({ id: req.params.id }).forUpdate().first();
+      if (!order) return { code: 404 } as const;
+      if (!order.paid_at || !['PAID', 'FULFILLED', 'NEEDS_REVIEW'].includes(order.status)) return { code: 409, error: 'ORDER_NOT_PAID' } as const;
+      if (email.toLowerCase() === String(order.customer_email).toLowerCase()) return { code: 409, error: 'SAME_EMAIL' } as const;
+      // A pending job may already hold a frozen payload for the old address (or be mid-send): never race it.
+      if (await trx('store_order_email').where({ order_id: order.id, status: 'Pending' }).first()) return { code: 409, error: 'EMAIL_IN_PROGRESS' } as const;
+      await trx('store_download').where({ order_id: order.id }).where('expires_at', '>', trx.fn.now()).update({ expires_at: trx.fn.now() });
+      const audit = `Email ${maskEmail(order.customer_email)} → ${maskEmail(email)} by ${res.locals.adminUser.email}: ${note}`.slice(0, 600);
+      // Clearing a bounce flag puts the order back on the normal path: the new email completes it as FULFILLED.
+      const bounced = order.status === 'NEEDS_REVIEW' && order.review_reason === EMAIL_BOUNCED_REASON && canTransition(order.status, 'PAID');
+      await trx('store_order').where({ id: order.id }).update({
+        customer_email: email, updated_at: new Date(),
+        ...(bounced ? { status: 'PAID', review_reason: audit } : order.status === 'NEEDS_REVIEW' ? {} : { review_reason: audit }),
+      });
+      return { code: 200, emailId: await insertFulfillmentEmail(trx, order.id) } as const;
+    });
+    if (result.code === 404) { res.status(404).json({ code: 'ORDER_NOT_FOUND' }); return; }
+    if (result.code === 409) {
+      const message = { ORDER_NOT_PAID: 'Chỉ đổi email cho đơn đã thanh toán.', SAME_EMAIL: 'Email mới trùng email hiện tại.', EMAIL_IN_PROGRESS: 'Email giao hàng đang được gửi. Thử lại sau ít phút.' }[result.error];
+      res.status(409).json({ code: result.error, message }); return;
+    }
+    await enqueueFulfillment(result.emailId).catch(() => {});
     res.status(202).json({ queued: true });
   } catch { res.status(503).json({ code: 'ORDERS_UNAVAILABLE' }); }
 });
