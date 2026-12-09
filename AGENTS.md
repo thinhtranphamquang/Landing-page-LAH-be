@@ -3,7 +3,7 @@
 ## Đọc trước khi sửa
 
 1. `PROJECT_CONTEXT.md` và `docs/PROJECT_HANDOFF.md` (hiện trạng liên repo).
-2. `README.md`, `package.json`; `docs/NEW_DEVICE_SETUP.md` nếu đổi máy.
+2. `README.md`, `docs/DEVELOPMENT_NOTES.md`, `package.json`; `docs/NEW_DEVICE_SETUP.md` nếu đổi máy.
 3. Source liên quan; media: `docs/VIDEO_BACKGROUND_UPLOAD.md`; triển khai: `docs/VERCEL_DEPLOYMENT_2026-11-06.md`.
 
 Repo này chỉ phụ trách Express/TypeScript, API/auth, Knex/PostgreSQL, media/email/commerce. Public UI ở `Landing-page-LAH-fe`, quản trị ở `Landing-page-LAH-admin`. Đọc AGENTS của repo đó nếu sửa chéo. Không phụ thuộc chat cũ hay file root ngoài Git; lịch sử dated không thay thế snapshot/source hiện tại.
