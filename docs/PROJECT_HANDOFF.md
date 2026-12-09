@@ -1,6 +1,6 @@
 # LAH — Hiện trạng liên repo
 
-Snapshot ngày **08/12/2026**, giờ Asia/Bangkok (UTC+7). Bản này được đối chiếu với Git (`origin/main`, `origin/release`) và bằng chứng triển khai ghi ở các mục dưới. Đây không phải trạng thái cloud trực tiếp: trước khi làm việc phụ thuộc cloud, hãy fetch và kiểm tra lại.
+Snapshot ngày **09/12/2026**, giờ Asia/Bangkok (UTC+7). Bản này được đối chiếu với Git (`origin/main`, `origin/release`) và bằng chứng triển khai ghi ở các mục dưới. Đây không phải trạng thái cloud trực tiếp: trước khi làm việc phụ thuộc cloud, hãy fetch và kiểm tra lại.
 
 ## Cách dùng file này
 
@@ -18,7 +18,7 @@ Snapshot ngày **08/12/2026**, giờ Asia/Bangkok (UTC+7). Bản này được �
 - **Thanh toán**: khách tự chọn phương thức. **SePay** đang chạy trên Production. **VietQR** đã có code nhưng chưa cấu hình trên Production. MoMo để sau; phần scaffold cũ sẽ bị xoá.
 - **Tour/Gallery/Profile** đang ẩn và không làm cho go-live.
 - **Hạ tầng**: Supabase PostgreSQL/Auth/Storage (project `lfnaagqmelgibnghkhjr`, Sydney, gói Free). Resend gửi email từ domain `mail.leeanhhuy.com` (Verified).
-- **Thiết kế**: Admin UI giữ đúng bản đã duyệt 06/11. Public FE **đang được mở cho redesign từ 27/11/2026**; phạm vi xem mục 5.
+- **Thiết kế**: Admin UI theo redesign hướng A (phong cách gần anthropic.com, chỉ lấy phong cách) người dùng duyệt 09/12/2026; spec/plan trong repo Admin `docs/superpowers/specs|plans/2026-12-08-admin-redesign*.md`. Giai đoạn 1–5 đã lên Production (PR Admin #28–#33), giai đoạn 6 (QA) ở PR riêng. Public FE **đang được mở cho redesign từ 27/11/2026**; phạm vi xem mục 5.
 
 ## 2. Production hiện tại
 
@@ -28,7 +28,7 @@ Runtime Production đã xác nhận ngày 08/12:
 | --- | --- | --- |
 | FE | `release` `aeb8067` | Vercel có `VITE_API_URL`, `VITE_SUPABASE_URL` |
 | BE | `release` `f506db1` | `CHECKOUT_ENABLED=true` (người dùng bật 25/11), đủ `SEPAY_*`, `PUBLIC_API_URL`, `CRON_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_WEBHOOK_SECRET` (đặt 08/12, chỉ Production); `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_PUBLIC_BUCKET` (sensitive) và `PUBLIC_MEDIA_BASE_URL=https://media.leeanhhuy.com` chỉ ở Production (Preview không có, nên Preview không đồng bộ media); `VIETQR_*` chưa đủ |
-| Admin | `main` `710ada6` | — |
+| Admin | `main` `b9c00cd` | Redesign giai đoạn 1–5; sửa CORS trang Sản phẩm (PR #34) |
 
 Sau mốc này chỉ có PR tài liệu được merge, không có thay đổi runtime. Muốn biết SHA mới nhất thì `git fetch` rồi xem `origin/release` hoặc `origin/main`; đừng dựa vào bảng này.
 
@@ -105,10 +105,12 @@ Không `db push`/reset, không áp lại chỉ vì version khác tên file. Các
 
 - Kết quả local/fixture ngày 26/11: BE `730d684` `npm test` 83 pass/0 fail (92 skip vì cần DB), `npm run test:db` 159/159; Admin 54/54 + build; FE build + 56/56, resource-build 5/5.
 - Kết quả local ngày 29/11 (BE PR #49, R2): `npm test` 90 pass/0 fail, `npm run test:db` 161/161.
+- Kết quả local ngày 09/12 (redesign Admin): Admin `npm test` 59/59 + build; BE `baseline`/`cms`/`newsletter` (import `adminApiCore`) 38/38. QA harness dữ liệu giả 9 trang × 5 viewport; QA Production với session thật ở 375/1024/1280/1440px (chỉ đọc).
 - Kết quả local ngày 08/12 (đợt sửa email đơn hàng): BE `npm test` 93/0, `npm run test:db` 169/169; Admin 55/55 + build; FE 68/68 + build, resource-build 5/5.
 - Production đã kiểm:
   - Ngày 29/11 (sau deploy `cecefb3`): `/api/news|music|videos|products` trả URL `media.leeanhhuy.com`, không còn URL Supabase. Lần đọc thứ hai `cf-cache-status: HIT`; MP4 Range trả 206; teaser phát trên trang chủ.
   - `media:reconcile` sau deploy: added 0, failed 0.
+  - Ngày 09/12: Admin đọc `/api/products` lỗi CORS khi trình duyệt đã mở website (Chrome dùng lại cache có `Access-Control-Allow-Origin` của website). Đã sửa ở Admin (PR #34, thêm tham số `_` khi đọc danh sách) và xác nhận trên Production.
   - Ngày 08/12: webhook Resend trả 401 khi sai chữ ký. Người dùng thử trên đơn test LAH33DSYXVULG: đổi email sang `bounced@resend.dev` → Resend báo bounce → đơn bị gắn cờ (log `store_email_bounced: flagged`) → đổi sang email thật → gửi lại thành công, đơn về FULFILLED, chỉ link mới còn hiệu lực.
   - Trước đó: webhook SePay trả 401 khi sai chữ ký; đơn SePay thật thành công.
 - Chưa kiểm: nén/upload teaser thật trên Production; thiết bị iOS/Android thật cho video; VietQR sandbox.
