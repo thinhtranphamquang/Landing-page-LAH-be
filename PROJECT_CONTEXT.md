@@ -10,7 +10,7 @@ Báo cáo theo đợt (lịch sử, đã lên Production): [hiệu năng 18/11](
 - Express + TypeScript strict, Knex/PostgreSQL. `src/index.ts` mount route; `src/routes/`, `src/controllers/`, `src/services/` và validation liên quan giữ contract. Kiểm tra source thật trước khi đổi payload.
 - `src/middlewares/authGuard.mdw.ts` xác minh Supabase Auth và app_metadata admin. `/api/auth/me` trả user đã xác minh; không proxy login/demo auth.
 - `src/utils/db.util.ts`: DB/TLS/pool. `src/database/migrations/`: SQL đã track, các runner targeted ở `scripts/`; không có quy trình tự động apply tất cả khi deploy.
-- `api/`, `vercel.json`: Vercel HTTP và Queue consumer. Node standalone `npm start` có newsletter worker riêng. `legacy/` không mount.
+- `api/`, `vercel.json`: Vercel HTTP và Queue consumer. Node standalone `npm start` có newsletter worker riêng.
 
 ## API đang dùng
 
