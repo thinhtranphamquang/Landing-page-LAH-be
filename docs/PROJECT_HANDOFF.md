@@ -87,7 +87,7 @@ Không `db push`/reset, không áp lại chỉ vì version khác tên file. Các
 
 ## 5. Việc đang mở
 
-1. **Redesign Public FE** (mở 27/11, chưa có spec). Hướng thiết kế mới chưa chốt. Spec đặt tại FE `docs/superpowers/specs/<ngày>-landing-redesign-design.md` và cần người dùng duyệt trước khi code. Cho tới khi spec được duyệt, FE `LAH_DESIGN_SYSTEM.md` mô tả thiết kế **đang chạy** (baseline).
+1. **Redesign Public FE** (mở 27/11, chưa có spec). Hướng thiết kế mới chưa chốt. Spec đặt tại FE `docs/superpowers/specs/<ngày>-landing-redesign-design.md` và cần người dùng duyệt trước khi code. Cho tới khi spec được duyệt, FE `docs/LAH_DESIGN_SYSTEM.md` mô tả thiết kế **đang chạy** (baseline).
    - Được đổi theo spec đã duyệt: phần nhìn (font, màu, layout, hero, nav, motion).
    - Luôn giữ: dữ liệu thật, không fallback; contract API/checkout/cart; H1 cho trình đọc màn hình, bàn phím, focus; reduced motion; các guard video; lazy-load nhánh commerce. Không đụng Admin UI.
 2. **Teaser video**: đã có teaser Published mới (MP4 ~6,6 MB), phục vụ từ R2 và phát được trên trang chủ (kiểm 29/11). Chưa kiểm trên thiết bị iOS/Android thật.

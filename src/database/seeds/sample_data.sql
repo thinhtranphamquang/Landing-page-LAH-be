@@ -1,4 +1,4 @@
--- src/database/migrations/sample_data.sql
+-- src/database/seeds/sample_data.sql (local development data only; never run against Production)
 
 INSERT INTO category (category_id, label) VALUES
   ('music', 'MUSIC'),

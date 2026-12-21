@@ -144,7 +144,7 @@ Chạy bằng tool `mcp__plugin_cloudflare_cloudflare__execute`, account `c6d9a3
 **Files:**
 - Modify: `scripts/public-media-reconcile.cjs` (comment dòng 1–2 và thông báo khi `enabled:false`)
 - Modify: `.env.example` (thêm 6 biến, giá trị rỗng, kèm comment "BE only; token R2 chỉ bucket lah-public-media")
-- Modify: `README.md` (mục env và mục media), `docs/PERFORMANCE_2026-11-25.md` (thêm ghi chú: từ 29/11 public media ở R2), `CHANGELOG.md` (mục 29/11)
+- Modify: `README.md` (mục env và mục media), `docs/history/PERFORMANCE_2026-11-25.md` (thêm ghi chú: từ 29/11 public media ở R2), `CHANGELOG.md` (mục 29/11)
 - Modify: `docs/PROJECT_HANDOFF.md` ở **cả 3 repo** (giữ đồng nhất): dòng về `lah-public-media` → "code R2 đã merge, chờ cutover theo spec §6", liệt kê bước người dùng. Sau cutover sẽ sửa lại thành trạng thái thật.
 
 - [ ] **Step 1:**

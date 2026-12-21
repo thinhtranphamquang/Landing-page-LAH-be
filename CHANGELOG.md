@@ -1,5 +1,12 @@
 # Changelog — LAH Backend
 
+## 2026-12-21 — Sắp xếp lại cấu trúc thư mục
+
+- Thêm `src/database/migrations/README.md`: thứ tự áp dụng, runner tương ứng, lý do tên file lẫn số/timestamp. Không đổi tên migration đã áp.
+- Chuyển `sample_data.sql` (không runner/test nào dùng) sang `src/database/seeds/`.
+- Chuyển báo cáo theo ngày (`LAH_CHANGES_2026-11-06`, `PERFORMANCE_2026-11-18`, `PERFORMANCE_2026-11-25`) vào `docs/history/`, sửa link. Đồng bộ handoff/hướng dẫn máy mới với FE (`npm test`, `docs/LAH_DESIGN_SYSTEM.md`).
+- Kiểm tra: link Markdown tương đối đều hợp lệ; `npm test` 93/0 (103 test DB bỏ qua, không đổi schema/route). Chưa deploy.
+
 ## 2026-12-08 — Khôi phục email giao hàng sai/bị trả về
 
 - `POST /api/admin/orders/:id/customer-email` (requireAdmin): đổi email nhận hàng của đơn đã thanh toán kèm ghi chú bắt buộc; vô hiệu mọi link tải đang còn hạn (địa chỉ cũ có thể là của người khác), xếp email giao hàng mới; từ chối khi đang có email Pending. Đơn bị cờ `EMAIL_BOUNCED` trở về `PAID` rồi thành `FULFILLED` khi gửi xong; cờ kiểm tra thanh toán khác giữ nguyên. Ghi audit (email đã che) vào `review_reason`.
@@ -130,4 +137,4 @@ Ghi nhận theo ngày Asia/Bangkok (UTC+7). Bằng chứng mới không thay th�
 - `d56787d`: CMS Nháp/Xuất bản, media private Supabase Storage, lưu newsletter DB, giá VND và checkout quote từ giá server.
 - MoMo/checkout/IPN chưa hoàn thiện được giữ đóng; không nhận tổng tiền client hoặc tạo thành công giả.
 
-Xem [nhật ký liên repo và công việc tiếp theo](docs/LAH_CHANGES_2026-11-06.md).
+Xem [nhật ký liên repo và công việc tiếp theo](docs/history/LAH_CHANGES_2026-11-06.md).

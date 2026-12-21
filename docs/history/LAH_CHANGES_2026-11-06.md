@@ -6,7 +6,7 @@ Múi giờ: Asia/Bangkok (UTC+7). Bản phát triển đã kiểm thử local v�
 
 | Repo | Branch đồng bộ | Changelog |
 | --- | --- | --- |
-| Backend | `codex/backend-baseline-auth` | [BE](../CHANGELOG.md) |
+| Backend | `codex/backend-baseline-auth` | [BE](../../CHANGELOG.md) |
 | Public FE | `codex/store-api-integration` | [FE](https://github.com/thinhtranphamquang/Landing-page-LAH-fe/blob/codex/store-api-integration/CHANGELOG.md) |
 | Admin | `codex/admin-friendly-ui` | [Admin](https://github.com/thinhtranphamquang/Landing-page-LAH-admin/blob/codex/admin-friendly-ui/CHANGELOG.md) |
 

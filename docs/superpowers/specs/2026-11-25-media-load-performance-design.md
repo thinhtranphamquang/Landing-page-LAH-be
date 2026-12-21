@@ -41,7 +41,7 @@ Sau go-live, **đội quản lý của nghệ sĩ** sẽ vận hành Admin. Họ
 - FE hiện mock hoặc fallback giả khi media lỗi.
 
 ## 3. Ràng buộc
-- Quy định cũ "media chỉ private + signed redirect" (CLAUDE.md, `docs/PERFORMANCE_2026-11-18.md`) được **người dùng thay đổi có chủ đích ngày 25/11** cho media đã Published. Phải cập nhật các tài liệu này.
+- Quy định cũ "media chỉ private + signed redirect" (CLAUDE.md, `docs/history/PERFORMANCE_2026-11-18.md`) được **người dùng thay đổi có chủ đích ngày 25/11** cho media đã Published. Phải cập nhật các tài liệu này.
 - Supabase Free: không purge được. Bản đã cache ở edge có thể còn sống tới hết `max-age` sau khi xoá object. Egress có quota.
 - Không tự tạo bucket, không apply migration lên cloud. Người dùng tự làm theo hướng dẫn (giống các migration trước).
 - Service-role key chỉ nằm trong env của BE (đã có, `storeFiles.util.ts`). Không đưa vào Vite.

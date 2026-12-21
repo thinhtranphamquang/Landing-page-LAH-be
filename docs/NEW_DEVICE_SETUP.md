@@ -75,13 +75,12 @@ npm ci
 npm test
 ```
 
-FE chưa có npm test script. PowerShell, trong repo FE, chạy các test đã track:
+Trong repo FE, chạy các test đã track:
 
 ```powershell
-$lahTestFiles = @(Get-ChildItem src -Recurse -Filter *.test.js | ForEach-Object { $_.FullName })
-node --test $lahTestFiles
+npm test
 # Sau npm run build: kiểm tra artifact/hints/licenses.
-node --test scripts/resource-build.test.js
+npm run test:build
 ```
 
 Backend integration tests, Docker Desktop phải sẵn sàng:
