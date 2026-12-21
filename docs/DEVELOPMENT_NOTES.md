@@ -7,7 +7,6 @@ historical evidence; the handoff distinguishes current Git, deployment and accep
 
 Node.js + Express + Knex/PostgreSQL. Install with `npm ci`, compile with
 `npm run build`, start with `npm start`. TypeScript refuses to emit on errors.
-The unmounted personnel/account/email scaffold is archived under `legacy/`.
 
 Current scope (27 Nov): CMS, newsletter, digital-only Store with checkout
 (SePay live in Production since 25 Nov; VietQR code present, not configured in
