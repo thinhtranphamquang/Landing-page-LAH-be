@@ -35,7 +35,7 @@ Home/Gallery/Profile chưa có CMS endpoint; `/api/tour` chưa mount dù Admin c
 
 - Vercel project `landing-page-lah-be`, domain `api.leeanhhuy.com`, Production Branch `release`; main là Preview. Production dùng Supabase transaction pooler Sydney 6543, TLS verify CA, pool max 3 tại lần kiểm chứng 06/11.
 - Cấu hình private qua `.env` local hoặc Vercel env; không đưa secret vào FE. `.env.example` mặc định DB QA local/email disabled; `.env` máy cũ lại trỏ Supabase thật.
-- Store read-only Data API, CMS draft/media policies và newsletter private ACL đã áp dụng. Registry video private; hai migration 07/11 đã áp dụng 08/11 với version remote khác filename. [Runbook video](docs/VIDEO_BACKGROUND_UPLOAD.md) và [báo cáo cloud](docs/reports/LAH_VIDEO_STORAGE_SETUP_2026-11-08.json) là điểm đối chiếu; không chạy lại vì timestamp khác.
+- Store read-only Data API, CMS draft/media policies và newsletter private ACL đã áp dụng. Registry video private; hai migration 07/11 đã áp dụng 08/11 với version remote khác filename. [Runbook video](docs/VIDEO_BACKGROUND_UPLOAD.md) và bảng migration trong [handoff](docs/PROJECT_HANDOFF.md) là điểm đối chiếu; không chạy lại vì timestamp khác.
 - Kết quả test gần nhất ghi trong handoff. README có các kết quả baseline cũ được ghi ngày; không đọc chúng thành trạng thái hiện tại.
 
 ## Tiếp tục

@@ -54,8 +54,8 @@ unconfigured auth: 503. Public product/category reads remain public.
 
 Admin FE now signs in through Supabase Auth and calls GET `/api/auth/me` with its
 access token. This protected endpoint returns only the verified admin id/email/role.
-There is no `/api/auth/login` proxy or demo fallback. The designated account is
-`thinhtpq05@gmail.com`, confirmed by its owner; app_metadata.role was set to admin
+There is no `/api/auth/login` proxy or demo fallback. The designated admin account
+was confirmed by its owner; app_metadata.role was set to admin
 by a trusted DB operation preserving other metadata. Do not create a public
 endpoint that assigns this role. Passwords and tokens are not recorded in docs.
 
@@ -89,7 +89,7 @@ Supabase DB without writes. `node scripts/store-access.cjs --apply` applies this
 specific migration in a transaction, checks effective table/column privileges,
 tests rejected DML as both API roles, and verifies row counts before committing.
 It checks the expected project host and keeps certificate verification enabled.
-Metadata-only before/after reports are saved in `reports/`; no credentials or row
+Metadata-only before/after reports are saved locally in `reports/` (git-ignored); no credentials or row
 contents are recorded. This is a targeted migration runner, not a general schema
 migration system. Errors before commit roll back the operation. To reverse a
 committed change, review the report's prior ACL/policies and prepare a targeted
@@ -226,7 +226,7 @@ timestamps/nonce and a private `newsletter_email` outbox; it does not send to or
 activate old contacts. Run `node scripts/newsletter-email-migrate.cjs` for read-only
 audit, then `--apply` for the tested additive migration against the exact LAH host.
 The runner verifies TLS, effective table/column grants, RLS and unchanged row counts.
-Applied remotely: `reports/newsletter-email-migration-2026-11-06T10-27-06-061Z.json`.
+Applied remotely; the report is kept locally in `reports/` (git-ignored).
 
 Backend-only configuration (see `.env.example`; preserve an existing `.env`):
 
