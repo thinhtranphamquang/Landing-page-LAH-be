@@ -4,3 +4,5 @@
 /supabase/.temp/
 .vercel
 .env*
+/reports/
+/docs/reports/

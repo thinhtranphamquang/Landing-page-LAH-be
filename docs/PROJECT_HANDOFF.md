@@ -68,7 +68,7 @@ Sau mốc này chỉ có PR tài liệu được merge, không có thay đổi r
 
 | Migration (BE `src/database/migrations/`) | Trạng thái |
 | --- | --- |
-| `002`–`007`, `20261106101724_newsletter_email` | Đã áp qua các runner riêng trong `scripts/`; báo cáo nằm trong BE `reports/` |
+| `002`–`007`, `20261106101724_newsletter_email` | Đã áp qua các runner riêng trong `scripts/`; báo cáo JSON chỉ lưu local trong BE `reports/` (không track Git) |
 | `20261107101642_cms_video_uploads`, `20261107101708_cms_video_storage_policies` | Đã áp 08/11 với version remote **khác** tên file (`20261108144604`, `20261108145441`) |
 | `20261123150000_store_orders` | Đã áp 24/11 |
 | `20261125090000_payment_providers` | Đã áp 25/11 |

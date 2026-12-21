@@ -5,7 +5,6 @@ dist
 .git
 .codex-run
 reports
-legacy
 tests
 output
 supabase/.temp

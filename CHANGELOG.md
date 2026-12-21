@@ -6,6 +6,16 @@
 - Chuyển `sample_data.sql` (không runner/test nào dùng) sang `src/database/seeds/`.
 - Chuyển báo cáo theo ngày (`LAH_CHANGES_2026-11-06`, `PERFORMANCE_2026-11-18`, `PERFORMANCE_2026-11-25`) vào `docs/history/`, sửa link. Đồng bộ handoff/hướng dẫn máy mới với FE (`npm test`, `docs/LAH_DESIGN_SYSTEM.md`).
 - Kiểm tra: link Markdown tương đối đều hợp lệ; `npm test` 93/0 (103 test DB bỏ qua, không đổi schema/route). Chưa deploy.
+## 2026-12-21 — Gỡ thông tin vận hành khỏi repo public
+
+- Bỏ track `reports/*.json` và `docs/reports/*.json` (báo cáo migration chụp từ cloud: project ref, ACL bảng); file vẫn giữ local, thêm `/reports/` và `/docs/reports/` vào `.gitignore`. Version migration remote vẫn ghi trong handoff mục 4.
+- Bỏ email tài khoản admin khỏi `docs/DEVELOPMENT_NOTES.md`; sửa link tới báo cáo trong PROJECT_CONTEXT, VIDEO_BACKGROUND_UPLOAD, handoff.
+- Chỉ đổi tài liệu và file theo dõi; không chạy lại test ứng dụng.
+## 2026-12-21 — Dọn code chết và file thừa
+
+- Xoá `src/constants.ts` (template email của dự án khác, không ai import), `src/entities/category.entity.ts` (rỗng), `payment.controller.ts` + `payment.service.ts` (scaffold MoMo không còn mount). `/api/payments/momo` và `/momo/ipn` vẫn trả 503 qua `payment.route.ts`.
+- Xoá `legacy/` (scaffold account/personnel không thuộc LAH; còn trong lịch sử Git), `startMock.sh`/`stopMock.sh`/`docker-compose.yml` và script `startMock`/`stopMock` (thay bằng `db:test:*`), `.eslintrc.json` (không có eslint). Giữ `public/.gitkeep`: project Vercel dùng `public/` làm Output Directory, thiếu thư mục này thì build lỗi `STATIC_BUILD_NO_OUT_DIR`. Cập nhật AGENTS, PROJECT_CONTEXT, DEVELOPMENT_NOTES, `.vercelignore`.
+- Kiểm tra: `npm test` 93/0 (103 test DB bỏ qua vì không chạy Postgres local; thay đổi không đụng route ghi/DB). Không đổi hành vi runtime. Chưa deploy.
 
 ## 2026-12-08 — Khôi phục email giao hàng sai/bị trả về
 
@@ -119,7 +129,7 @@ Ghi nhận theo ngày Asia/Bangkok (UTC+7). Bằng chứng mới không thay th�
 ### Kiểm chứng
 
 - Build đạt; `npm run test:db`: **53/53 PASS**, PostgreSQL local, provider email giả lập.
-- Migration đã áp dụng Supabase sau kiểm thử; [report metadata](reports/newsletter-email-migration-2026-11-06T10-27-06-061Z.json). Không reset hoặc seed dữ liệu remote.
+- Migration đã áp dụng Supabase sau kiểm thử; report metadata lưu local trong `reports/`. Không reset hoặc seed dữ liệu remote.
 - Data API anonymous đọc hàng đợi trả 401.
 - Một email thử được người dùng cho phép: Resend chấp nhận lần đầu, người dùng nhận Gmail và bấm xác nhận; DB ghi nhận Active.
 - Kiểm thử browser local chứng minh GET link không đổi consent, confirm/hủy và lỗi link hoạt động.

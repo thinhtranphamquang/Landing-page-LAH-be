@@ -8,7 +8,7 @@ Status as of 08 November 2026: the private bucket and both reviewed migrations
 have been applied to the LAH Supabase project. Backend and FE releases were verified
 READY; Admin PR7 has merged, but its deployment and live video upload acceptance
 have not been verified in this documentation task. See the
-[current handoff](PROJECT_HANDOFF.md) and [cloud audit](reports/LAH_VIDEO_STORAGE_SETUP_2026-11-08.json).
+[current handoff](PROJECT_HANDOFF.md) (applied migration versions in section 4).
 Do not repeat setup merely because remote migration timestamps differ from filenames.
 
 ## Applied production setup — 08 November 2026

@@ -10,7 +10,7 @@ Báo cáo theo đợt (lịch sử, đã lên Production): [hiệu năng 18/11](
 - Express + TypeScript strict, Knex/PostgreSQL. `src/index.ts` mount route; `src/routes/`, `src/controllers/`, `src/services/` và validation liên quan giữ contract. Kiểm tra source thật trước khi đổi payload.
 - `src/middlewares/authGuard.mdw.ts` xác minh Supabase Auth và app_metadata admin. `/api/auth/me` trả user đã xác minh; không proxy login/demo auth.
 - `src/utils/db.util.ts`: DB/TLS/pool. `src/database/migrations/`: SQL đã track, các runner targeted ở `scripts/`; không có quy trình tự động apply tất cả khi deploy.
-- `api/`, `vercel.json`: Vercel HTTP và Queue consumer. Node standalone `npm start` có newsletter worker riêng. `legacy/` không mount.
+- `api/`, `vercel.json`: Vercel HTTP và Queue consumer. Node standalone `npm start` có newsletter worker riêng.
 
 ## API đang dùng
 
@@ -35,7 +35,7 @@ Home/Gallery/Profile chưa có CMS endpoint; `/api/tour` chưa mount dù Admin c
 
 - Vercel project `landing-page-lah-be`, domain `api.leeanhhuy.com`, Production Branch `release`; main là Preview. Production dùng Supabase transaction pooler Sydney 6543, TLS verify CA, pool max 3 tại lần kiểm chứng 06/11.
 - Cấu hình private qua `.env` local hoặc Vercel env; không đưa secret vào FE. `.env.example` mặc định DB QA local/email disabled; `.env` máy cũ lại trỏ Supabase thật.
-- Store read-only Data API, CMS draft/media policies và newsletter private ACL đã áp dụng. Registry video private; hai migration 07/11 đã áp dụng 08/11 với version remote khác filename. [Runbook video](docs/VIDEO_BACKGROUND_UPLOAD.md) và [báo cáo cloud](docs/reports/LAH_VIDEO_STORAGE_SETUP_2026-11-08.json) là điểm đối chiếu; không chạy lại vì timestamp khác.
+- Store read-only Data API, CMS draft/media policies và newsletter private ACL đã áp dụng. Registry video private; hai migration 07/11 đã áp dụng 08/11 với version remote khác filename. [Runbook video](docs/VIDEO_BACKGROUND_UPLOAD.md) và bảng migration trong [handoff](docs/PROJECT_HANDOFF.md) là điểm đối chiếu; không chạy lại vì timestamp khác.
 - Kết quả test gần nhất ghi trong handoff. README có các kết quả baseline cũ được ghi ngày; không đọc chúng thành trạng thái hiện tại.
 
 ## Tiếp tục
