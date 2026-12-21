@@ -1,5 +1,11 @@
 # Changelog — LAH Backend
 
+## 2026-12-21 — Gỡ thông tin vận hành khỏi repo public
+
+- Bỏ track `reports/*.json` và `docs/reports/*.json` (báo cáo migration chụp từ cloud: project ref, ACL bảng); file vẫn giữ local, thêm `/reports/` và `/docs/reports/` vào `.gitignore`. Version migration remote vẫn ghi trong handoff mục 4.
+- Bỏ email tài khoản admin khỏi `docs/DEVELOPMENT_NOTES.md`; sửa link tới báo cáo trong PROJECT_CONTEXT, VIDEO_BACKGROUND_UPLOAD, handoff.
+- Chỉ đổi tài liệu và file theo dõi; không chạy lại test ứng dụng.
+
 ## 2026-12-08 — Khôi phục email giao hàng sai/bị trả về
 
 - `POST /api/admin/orders/:id/customer-email` (requireAdmin): đổi email nhận hàng của đơn đã thanh toán kèm ghi chú bắt buộc; vô hiệu mọi link tải đang còn hạn (địa chỉ cũ có thể là của người khác), xếp email giao hàng mới; từ chối khi đang có email Pending. Đơn bị cờ `EMAIL_BOUNCED` trở về `PAID` rồi thành `FULFILLED` khi gửi xong; cờ kiểm tra thanh toán khác giữ nguyên. Ghi audit (email đã che) vào `review_reason`.
@@ -112,7 +118,7 @@ Ghi nhận theo ngày Asia/Bangkok (UTC+7). Bằng chứng mới không thay th�
 ### Kiểm chứng
 
 - Build đạt; `npm run test:db`: **53/53 PASS**, PostgreSQL local, provider email giả lập.
-- Migration đã áp dụng Supabase sau kiểm thử; [report metadata](reports/newsletter-email-migration-2026-11-06T10-27-06-061Z.json). Không reset hoặc seed dữ liệu remote.
+- Migration đã áp dụng Supabase sau kiểm thử; report metadata lưu local trong `reports/`. Không reset hoặc seed dữ liệu remote.
 - Data API anonymous đọc hàng đợi trả 401.
 - Một email thử được người dùng cho phép: Resend chấp nhận lần đầu, người dùng nhận Gmail và bấm xác nhận; DB ghi nhận Active.
 - Kiểm thử browser local chứng minh GET link không đổi consent, confirm/hủy và lỗi link hoạt động.
