@@ -17,7 +17,7 @@ the bucket moves to Cloudflare R2 at `media.leeanhhuy.com`; env `R2_*` +
 [the design](superpowers/specs/2026-11-29-public-media-r2-design.md)). The current API table is in
 [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md); Production/cloud state is only in the
 handoff. Video: [runbook](VIDEO_BACKGROUND_UPLOAD.md); media CDN rollout:
-[PERFORMANCE_2026-11-25](PERFORMANCE_2026-11-25.md). **Dated sections below
+[PERFORMANCE_2026-11-25](history/PERFORMANCE_2026-11-25.md). **Dated sections below
 are history**; where they say checkout/payment is 503, MoMo is the provider,
 products may be PHYSICAL, or media is never public, they have been superseded.
 

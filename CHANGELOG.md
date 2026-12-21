@@ -1,5 +1,11 @@
 # Changelog — LAH Backend
 
+## 2026-12-21 — Sắp xếp lại cấu trúc thư mục
+
+- Thêm `src/database/migrations/README.md`: thứ tự áp dụng, runner tương ứng, lý do tên file lẫn số/timestamp. Không đổi tên migration đã áp.
+- Chuyển `sample_data.sql` (không runner/test nào dùng) sang `src/database/seeds/`.
+- Chuyển báo cáo theo ngày (`LAH_CHANGES_2026-11-06`, `PERFORMANCE_2026-11-18`, `PERFORMANCE_2026-11-25`) vào `docs/history/`, sửa link. Đồng bộ handoff/hướng dẫn máy mới với FE (`npm test`, `docs/LAH_DESIGN_SYSTEM.md`).
+- Kiểm tra: link Markdown tương đối đều hợp lệ; `npm test` 93/0 (103 test DB bỏ qua, không đổi schema/route). Chưa deploy.
 ## 2026-12-21 — Gỡ thông tin vận hành khỏi repo public
 
 - Bỏ track `reports/*.json` và `docs/reports/*.json` (báo cáo migration chụp từ cloud: project ref, ACL bảng); file vẫn giữ local, thêm `/reports/` và `/docs/reports/` vào `.gitignore`. Version migration remote vẫn ghi trong handoff mục 4.
@@ -141,4 +147,4 @@ Ghi nhận theo ngày Asia/Bangkok (UTC+7). Bằng chứng mới không thay th�
 - `d56787d`: CMS Nháp/Xuất bản, media private Supabase Storage, lưu newsletter DB, giá VND và checkout quote từ giá server.
 - MoMo/checkout/IPN chưa hoàn thiện được giữ đóng; không nhận tổng tiền client hoặc tạo thành công giả.
 
-Xem [nhật ký liên repo và công việc tiếp theo](docs/LAH_CHANGES_2026-11-06.md).
+Xem [nhật ký liên repo và công việc tiếp theo](docs/history/LAH_CHANGES_2026-11-06.md).

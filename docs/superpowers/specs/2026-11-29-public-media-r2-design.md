@@ -137,7 +137,7 @@ Preview và local vì thế không bao giờ đụng bucket production hay bản
 - Gỡ Published một bài: object bị xoá khỏi R2 ngay khi lưu. Bản cache CDN có thể còn tới 7 ngày, chấp nhận như hiện tại.
 - Supabase Usage: Cached Egress gần như không tăng trong các ngày sau deploy.
 - `npm run build`, `npm test`, và `db:test` (vì có thay đổi route ghi/DB-sync). Ghi rõ đây là kết quả local/fixture, không phải nghiệm thu Production.
-- Cập nhật `docs/PROJECT_HANDOFF.md` (đồng bộ 3 repo), `CHANGELOG.md`, `README.md` (biến env), `docs/PERFORMANCE_2026-11-25.md` nếu nhắc bucket Supabase.
+- Cập nhật `docs/PROJECT_HANDOFF.md` (đồng bộ 3 repo), `CHANGELOG.md`, `README.md` (biến env), `docs/history/PERFORMANCE_2026-11-25.md` nếu nhắc bucket Supabase.
 
 ## 8. Rủi ro và quyết định đã chốt
 - **Cache 7 ngày sau khi gỡ bài**: giữ như hiện tại. Tên file là UUID ngẫu nhiên. Purge theo URL cần thêm token Cache Purge của zone, ghi lại là việc có thể làm sau.
