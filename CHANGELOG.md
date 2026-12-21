@@ -1,5 +1,11 @@
 # Changelog — LAH Backend
 
+## 2026-12-21 — Dọn code chết và file thừa
+
+- Xoá `src/constants.ts` (template email của dự án khác, không ai import), `src/entities/category.entity.ts` (rỗng), `payment.controller.ts` + `payment.service.ts` (scaffold MoMo không còn mount). `/api/payments/momo` và `/momo/ipn` vẫn trả 503 qua `payment.route.ts`.
+- Xoá `legacy/` (scaffold account/personnel không thuộc LAH; còn trong lịch sử Git), `startMock.sh`/`stopMock.sh`/`docker-compose.yml` và script `startMock`/`stopMock` (thay bằng `db:test:*`), `.eslintrc.json` (không có eslint). Giữ `public/.gitkeep`: project Vercel dùng `public/` làm Output Directory, thiếu thư mục này thì build lỗi `STATIC_BUILD_NO_OUT_DIR`. Cập nhật AGENTS, PROJECT_CONTEXT, DEVELOPMENT_NOTES, `.vercelignore`.
+- Kiểm tra: `npm test` 93/0 (103 test DB bỏ qua vì không chạy Postgres local; thay đổi không đụng route ghi/DB). Không đổi hành vi runtime. Chưa deploy.
+
 ## 2026-12-08 — Khôi phục email giao hàng sai/bị trả về
 
 - `POST /api/admin/orders/:id/customer-email` (requireAdmin): đổi email nhận hàng của đơn đã thanh toán kèm ghi chú bắt buộc; vô hiệu mọi link tải đang còn hạn (địa chỉ cũ có thể là của người khác), xếp email giao hàng mới; từ chối khi đang có email Pending. Đơn bị cờ `EMAIL_BOUNCED` trở về `PAID` rồi thành `FULFILLED` khi gửi xong; cờ kiểm tra thanh toán khác giữ nguyên. Ghi audit (email đã che) vào `review_reason`.
